@@ -83,8 +83,29 @@ var product = Matrix<Double>.zero(size: 2)
 Matrix.multiply(a, a, into: &product)                  // reuses `product`'s buffer
 ```
 
+## Big integers and modular arithmetic
+
+`BigUInt` and `BigInt` are exact, unbounded integers. A `MontgomeryContext` makes repeated
+arithmetic modulo one odd number cheap; it's passed in, never global:
+
+```swift
+import Modular
+
+let modulus = BigUInt(1) << 127 - 1                         // a Mersenne prime
+let context = try MontgomeryContext.make(modulus: modulus).get()
+let key = BigUInt(5).modPow(BigUInt(1) << 100)              // Reader<MontgomeryContext, BigUInt>
+key.runReader(context)                                      // 5^(2¹⁰⁰) mod (2¹²⁷ − 1)
+BigUInt(3).inverse(modulo: 11)                              // .success(4)
+```
+
+Fallible operations return a `Result` with a specific error: division by zero, a value with no
+inverse, bytes that don't fit a padded width. Nothing traps.
+
 ## Next steps
 
 - **Math** — vector states, matrices, matrix optics, weighted averages
 - **RungeKutta** — RK4 and adaptive RK45 solvers
 - **RealNumber** — the `ℝ` protocol and its conformances
+- **IntegerNumber** — the `ℤ` protocol: Euclidean division, gcd, Bézout
+- **BigInteger** — `BigUInt` and `BigInt`
+- **Modular** — Montgomery residues, `modPow`, inverses, primality

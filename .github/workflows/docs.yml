@@ -39,6 +39,9 @@ jobs:
             --target Calculus \
             --target RungeKutta \
             --target RealNumber \
+            --target IntegerNumber \
+            --target BigInteger \
+            --target Modular \
             --target SwiftCalx \
             --enable-experimental-combined-documentation \
             --output-path .docs \

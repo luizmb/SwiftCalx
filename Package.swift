@@ -31,6 +31,19 @@ let calculus: [Target] = [
     .target(name: "RealNumber")
 ]
 
+let integers: [Target] = [
+    .target(
+        name: "Modular",
+        dependencies: [
+            "BigInteger",
+            .product(name: "CoreFP", package: "FP"),
+            .product(name: "DataStructure", package: "FP")
+        ]
+    ),
+    .target(name: "BigInteger", dependencies: ["IntegerNumber"]),
+    .target(name: "IntegerNumber")
+]
+
 let package = Package(
     name: "SwiftCalx",
     platforms: [
@@ -45,14 +58,22 @@ let package = Package(
         .library(name: "Calculus", targets: ["Calculus", "MathOperators"]),
         .library(name: "CalculusNoOperators", targets: ["Calculus"]),
         .library(name: "RungeKutta", targets: ["RungeKutta", "MathOperators"]),
+        .library(name: "BigInteger", targets: ["BigInteger", "IntegerNumber"]),
+        .library(name: "Modular", targets: ["Modular", "BigInteger", "IntegerNumber"]),
         .library(name: "SwiftCalx", targets: ["SwiftCalx"])
     ],
     dependencies: [
         .package(url: "https://github.com/luizmb/FP.git", from: "3.0.0"),
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0")
     ],
-    targets: customOperator + calculus + [
-        .target(name: "SwiftCalx", dependencies: ["RungeKutta", "MathOperators"]),
+    targets: customOperator + calculus + integers + [
+        .target(name: "SwiftCalx", dependencies: ["RungeKutta", "MathOperators", "Modular"]),
+        .testTarget(name: "IntegerNumberTests", dependencies: ["IntegerNumber"]),
+        .testTarget(name: "BigIntegerTests", dependencies: ["BigInteger", .product(name: "CoreFP", package: "FP")]),
+        .testTarget(
+            name: "ModularTests",
+            dependencies: ["Modular", .product(name: "CoreFP", package: "FP"), .product(name: "DataStructure", package: "FP")]
+        ),
         .testTarget(name: "CalculusTests", dependencies: ["Calculus", "MathOperators"]),
         .testTarget(name: "MathOperatorsTests", dependencies: ["MathOperators"]),
         .testTarget(name: "MathTests", dependencies: ["Math", "MathOperators"]),

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `IntegerNumber` target and the `ℤ` protocol (typealias `Integer`): the integer ring, beside
+  `ℝ` but not conforming to it (integer division isn't closed; no NaN, epsilon, `eⁿ` or `√`).
+  `divided(by:)` and `euclideanDivided(by:)` return `Result<QuotientAndRemainder, IntegerDivisionError>`
+  (`.divisionByZero`, `.overflow` for `min / -1`); `gcd(_:)` returns a magnitude; signed types get
+  `extendedGCD(_:)` (`BezoutIdentity`). `Int`, `UInt` and the fixed-width types conform.
+- `BigInteger` product: arbitrary-precision `BigUInt` (`UnsignedInteger`) and `BigInt`
+  (`SignedInteger`), both `ℤ`, `Hashable`, `Codable` (decimal string), `LosslessStringConvertible`,
+  `Sendable`. Schoolbook multiplication below 96 limbs and Karatsuba above (measured crossover),
+  Knuth's Algorithm D for division. Radix 2–36 text, `hex`, big/little-endian bytes with
+  `bigEndianBytes(width:)` padding (`BigIntegerError.doesNotFit`), random values from an injected
+  generator. Nothing traps: `BigUInt` subtraction below zero gives `0` (`subtractingChecked(_:)`
+  returns a `Result`), and `x / 0 == 0`, `x % 0 == x`.
+- `Modular` product: `MontgomeryContext` (one per odd modulus; `.evenModulus` / `.zeroModulus`
+  otherwise), `Residue` with `add`, `subtract`, `negate`, `multiply`, sliding-window `power` and
+  `inverse`, each also a `Reader<MontgomeryContext, …>` so the modulus is injected once;
+  `Residue.Sum` / `Residue.Product` monoids over those readers; `BigUInt.modPow(_:)`,
+  `power(_:modulo:)` (any non-zero modulus), `inverse(modulo:)` (binary extended Euclid in place
+  for odd moduli: 1.3 ms and 3 allocations at 3072 bits) and Miller–Rabin
+  `isProbablePrime(witnesses:)` / `isProbablePrime(rounds:using:)`. A 3072-bit `modPow` takes about
+  18 ms in release on x86_64 and allocates 9 times, whatever the exponent's length (`BenchmarkSuite`'s new `BigIntegerBenchmarks`). Not constant-time; the docs say where that matters.
+- The `SwiftCalx` umbrella re-exports `IntegerNumber`, `BigInteger` and `Modular`.
+
 ### Fixed
 - A stopped RK45 integration kept what it had computed only to throw it away. `RungeKutta45.Failure`
   now carries it: `.stepLimit(reached:steps:partial:)` / `.stepUnderflow(at:step:partial:)`, with

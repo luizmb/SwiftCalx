@@ -4,14 +4,20 @@ retain_files:
   - Tests/**
 
 targets:
+  - BigInteger
   - Calculus
+  - IntegerNumber
   - Math
   - MathOperators
+  - Modular
   - RealNumber
   - RungeKutta
   - SwiftCalx
+  - BigIntegerTests
   - CalculusTests
+  - IntegerNumberTests
   - MathOperatorsTests
   - MathTests
+  - ModularTests
   - RealNumberTests
   - RungeKuttaTests
