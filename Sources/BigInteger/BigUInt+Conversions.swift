@@ -94,18 +94,18 @@ extension BigUInt: CustomStringConvertible, LosslessStringConvertible {
 
 // MARK: - Bytes
 
-extension BigUInt {
+public extension BigUInt {
     /// The value of `bytes` read most significant first. Any length; leading zero bytes are fine.
     ///
     /// ```swift
     /// BigUInt(bigEndian: [0x01, 0x00])   // 256
     /// ```
-    public init<Bytes: Sequence>(bigEndian bytes: Bytes) where Bytes.Element == UInt8 {
+    init<Bytes: Sequence>(bigEndian bytes: Bytes) where Bytes.Element == UInt8 {
         self.init(littleEndian: bytes.reversed())
     }
 
     /// The value of `bytes` read least significant first.
-    public init<Bytes: Sequence>(littleEndian bytes: Bytes) where Bytes.Element == UInt8 {
+    init<Bytes: Sequence>(littleEndian bytes: Bytes) where Bytes.Element == UInt8 {
         let bytesPerLimb = Limb.bitWidth / 8
         let all = Array(bytes)
         let limbs = stride(from: 0, to: all.count, by: bytesPerLimb).map { start in
@@ -117,15 +117,15 @@ extension BigUInt {
     }
 
     /// How many bytes the value needs: `0` for zero.
-    public var byteCount: Int { (significantBitCount + 7) / 8 }
+    var byteCount: Int { (significantBitCount + 7) / 8 }
 
     /// The shortest little-endian bytes: `[]` for zero.
-    public var littleEndianBytes: [UInt8] {
+    var littleEndianBytes: [UInt8] {
         Array(limbs.flatMap { limb in (0..<Limb.bitWidth / 8).map { UInt8(truncatingIfNeeded: limb >> (8 * $0)) } }.prefix(byteCount))
     }
 
     /// The shortest big-endian bytes, most significant first: `[]` for zero.
-    public var bigEndianBytes: [UInt8] { littleEndianBytes.reversed() }
+    var bigEndianBytes: [UInt8] { littleEndianBytes.reversed() }
 
     /// Exactly `width` big-endian bytes, zero-padded on the left — SRP's `PAD()`. Fails with
     /// ``BigIntegerError/doesNotFit(required:available:)`` when the value needs more.
@@ -133,12 +133,12 @@ extension BigUInt {
     /// ```swift
     /// BigUInt(5).bigEndianBytes(width: 4)   // .success([0, 0, 0, 5])
     /// ```
-    public func bigEndianBytes(width: Int) -> Result<[UInt8], BigIntegerError> {
+    func bigEndianBytes(width: Int) -> Result<[UInt8], BigIntegerError> {
         littleEndianBytes(width: width).map { $0.reversed() }
     }
 
     /// Exactly `width` little-endian bytes, zero-padded at the end.
-    public func littleEndianBytes(width: Int) -> Result<[UInt8], BigIntegerError> {
+    func littleEndianBytes(width: Int) -> Result<[UInt8], BigIntegerError> {
         byteCount > width
             ? .failure(.doesNotFit(required: byteCount, available: width))
             : .success(littleEndianBytes + [UInt8](repeating: 0, count: width - byteCount))
@@ -168,10 +168,10 @@ extension BigUInt: Codable {
 
 // MARK: - Random
 
-extension BigUInt {
+public extension BigUInt {
     /// A uniformly random value with at most `bitCount` bits: in `0 ..< 2^bitCount`.
     /// The generator is a parameter, so a seeded one gives the same value every time.
-    public static func random<G: RandomNumberGenerator>(bitCount: Int, using generator: inout G) -> BigUInt {
+    static func random<G: RandomNumberGenerator>(bitCount: Int, using generator: inout G) -> BigUInt {
         let (fullLimbs, extraBits) = Swift.max(bitCount, 0).quotientAndRemainder(dividingBy: Limb.bitWidth)
         var limbs: [Limb] = []
         limbs.reserveCapacity(fullLimbs + 1)
@@ -185,7 +185,7 @@ extension BigUInt {
     }
 
     /// A uniformly random value in `0 ..< bound`, by rejection sampling; `0` when `bound` is zero.
-    public static func random<G: RandomNumberGenerator>(below bound: BigUInt, using generator: inout G) -> BigUInt {
+    static func random<G: RandomNumberGenerator>(below bound: BigUInt, using generator: inout G) -> BigUInt {
         guard !bound.isZero else { return .zero }
         var candidate = random(bitCount: bound.significantBitCount, using: &generator)
         while candidate >= bound {
@@ -195,7 +195,7 @@ extension BigUInt {
     }
 
     /// A uniformly random value in `range`.
-    public static func random<G: RandomNumberGenerator>(in range: ClosedRange<BigUInt>, using generator: inout G) -> BigUInt {
+    static func random<G: RandomNumberGenerator>(in range: ClosedRange<BigUInt>, using generator: inout G) -> BigUInt {
         range.lowerBound + random(below: range.upperBound - range.lowerBound + 1, using: &generator)
     }
 }

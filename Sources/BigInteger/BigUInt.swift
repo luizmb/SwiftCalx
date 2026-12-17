@@ -153,29 +153,29 @@ extension BigUInt: Numeric {
     }
 }
 
-extension BigUInt {
+public extension BigUInt {
     /// `(quotient, remainder)` in one pass of Algorithm D. Division by zero gives `(0, self)`.
-    public func quotientAndRemainder(dividingBy divisor: BigUInt) -> (quotient: BigUInt, remainder: BigUInt) {
+    func quotientAndRemainder(dividingBy divisor: BigUInt) -> (quotient: BigUInt, remainder: BigUInt) {
         guard !divisor.isZero else { return (.zero, self) }
         let (quotient, remainder) = Limbs.divide(limbs, by: divisor.limbs)
         return (BigUInt(normalizedLimbs: quotient), BigUInt(normalizedLimbs: remainder))
     }
 
     /// Truncated quotient; `0` when `rhs` is zero.
-    public static func / (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
+    static func / (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
         lhs.quotientAndRemainder(dividingBy: rhs).quotient
     }
 
-    public static func /= (lhs: inout BigUInt, rhs: BigUInt) {
+    static func /= (lhs: inout BigUInt, rhs: BigUInt) {
         lhs = lhs / rhs
     }
 
     /// Remainder; `lhs` itself when `rhs` is zero.
-    public static func % (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
+    static func % (lhs: BigUInt, rhs: BigUInt) -> BigUInt {
         lhs.quotientAndRemainder(dividingBy: rhs).remainder
     }
 
-    public static func %= (lhs: inout BigUInt, rhs: BigUInt) {
+    static func %= (lhs: inout BigUInt, rhs: BigUInt) {
         lhs = lhs % rhs
     }
 }

@@ -50,7 +50,8 @@ extension BigUInt: UnsignedInteger, ℤ {
         // source = 1.significand × 2^exponent, with significandBitCount fraction bits.
         let significand = BigUInt(source.significandBitPattern) | BigUInt(1) << T.significandBitCount
         let shift = Int(source.exponent) - T.significandBitCount
-        self = shift >= 0 ? significand << shift : significand >> -shift
+        // A negative shift moves right; one of the two shifts is always by 0.
+        self = (significand << Swift.max(shift, 0)) >> Swift.max(-shift, 0)
     }
 
     // MARK: Bitwise

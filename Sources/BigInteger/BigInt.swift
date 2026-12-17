@@ -109,10 +109,10 @@ extension BigInt: SignedNumeric {
     }
 }
 
-extension BigInt {
+public extension BigInt {
     /// Truncated division in one pass: the quotient rounds toward zero, the remainder takes
     /// `self`'s sign. Division by zero gives `(0, self)`.
-    public func quotientAndRemainder(dividingBy divisor: BigInt) -> (quotient: BigInt, remainder: BigInt) {
+    func quotientAndRemainder(dividingBy divisor: BigInt) -> (quotient: BigInt, remainder: BigInt) {
         let (quotient, remainder) = magnitude.quotientAndRemainder(dividingBy: divisor.magnitude)
         return (
             BigInt(isNegative: isNegative != divisor.isNegative, magnitude: quotient),
@@ -121,25 +121,25 @@ extension BigInt {
     }
 
     /// Truncated quotient; `0` when `rhs` is zero.
-    public static func / (lhs: BigInt, rhs: BigInt) -> BigInt {
+    static func / (lhs: BigInt, rhs: BigInt) -> BigInt {
         lhs.quotientAndRemainder(dividingBy: rhs).quotient
     }
 
-    public static func /= (lhs: inout BigInt, rhs: BigInt) {
+    static func /= (lhs: inout BigInt, rhs: BigInt) {
         lhs = lhs / rhs
     }
 
     /// Remainder with `lhs`'s sign; `lhs` itself when `rhs` is zero.
-    public static func % (lhs: BigInt, rhs: BigInt) -> BigInt {
+    static func % (lhs: BigInt, rhs: BigInt) -> BigInt {
         lhs.quotientAndRemainder(dividingBy: rhs).remainder
     }
 
-    public static func %= (lhs: inout BigInt, rhs: BigInt) {
+    static func %= (lhs: inout BigInt, rhs: BigInt) {
         lhs = lhs % rhs
     }
 
     /// `self` raised to `exponent`, by repeated squaring. A negative exponent counts as zero.
-    public func power(_ exponent: Int) -> BigInt {
+    func power(_ exponent: Int) -> BigInt {
         BigInt(isNegative: isNegative && exponent & 1 == 1, magnitude: magnitude.power(exponent))
     }
 }

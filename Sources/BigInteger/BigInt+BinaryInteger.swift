@@ -114,9 +114,11 @@ extension BigInt: SignedInteger, ℤ {
 
     /// Multiplies by `2^rhs`; a negative count shifts right.
     public static func << <RHS: BinaryInteger>(lhs: BigInt, rhs: RHS) -> BigInt {
-        rhs < 0
-            ? lhs >> (0 - BigInt(rhs))
-            : BigInt(isNegative: lhs.isNegative, magnitude: lhs.magnitude << rhs)
+        if rhs < 0 {
+            lhs >> (0 - BigInt(rhs))
+        } else {
+            BigInt(isNegative: lhs.isNegative, magnitude: lhs.magnitude << rhs)
+        }
     }
 
     public static func <<= <RHS: BinaryInteger>(lhs: inout BigInt, rhs: RHS) {
