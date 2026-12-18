@@ -49,6 +49,7 @@ The name is from Latin *calx* — a small stone used for reckoning in ancient Ro
   - [ℤ — integers as a protocol](#ℤ--integers-as-a-protocol)
   - [BigUInt and BigInt](#biguint-and-bigint)
   - [Modular arithmetic](#modular-arithmetic)
+- [CalxCrypto: SRP-6a and cryptography as injected dependencies](#calxcrypto-srp-6a-and-cryptography-as-injected-dependencies)
 - [Fibonacci](#fibonacci)
 - [Operators](#operators)
 - [Logarithms](#logarithms)
@@ -113,6 +114,14 @@ Then pick a product for each target that needs it:
 | `BigInteger` | `BigInteger` + `IntegerNumber` | You want `BigUInt` / `BigInt` and the `ℤ` protocol. |
 | `Modular` | `Modular` + `BigInteger` + `IntegerNumber` | You want `modPow`, inverses, Montgomery residues, Miller–Rabin. |
 | `SwiftCalx` | All of the above | You want everything; one-line `import SwiftCalx`. |
+| `CalxCrypto` | `CalxCrypto` | You want SRP-6a, and contracts (protocol witnesses) for SHA-2, HKDF, ChaCha20-Poly1305, Ed25519, X25519. Not in the umbrella. |
+| `CalxCryptoLive` | `CalxCryptoLive` + `CalxCrypto` (+ swift-crypto) | You're building `World`: the live witnesses. Needs the `CalxCryptoLive` trait; not in the umbrella. |
+
+`CalxCryptoLive` is the one product with a dependency beyond FP: swift-crypto. It sits behind a package trait, so nobody else fetches swift-crypto. Turn it on in the package that builds your `World`:
+
+```swift
+.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "1.1.1", traits: ["CalxCryptoLive"])
+```
 
 The `*NoOperators` variants exist for projects that want strict control over global operator declarations (e.g. when interop with another library that defines conflicting operators is needed).
 
@@ -978,6 +987,97 @@ n.isProbablePrime(rounds: 40).run(&rng)                               // composi
 
 ---
 
+## CalxCrypto: SRP-6a and cryptography as injected dependencies
+
+swift-crypto has everything HomeKit-style pairing needs except SRP-6a, the password protocol behind pair-setup. SwiftCalx adds SRP-6a on top of `BigInteger` and `Modular`, and puts every primitive the pairing flow uses behind **our own contract**: each one is a protocol witness, a struct of its operations, treated like a location service. Your code and SRP itself work against that contract. The implementation is a dependency, built once at the program's edge (`World`) and injected, and tests inject their own.
+
+Two products, neither re-exported by `import SwiftCalx`:
+
+| Product | What's in it | Dependencies |
+|---|---|---|
+| `CalxCrypto` | the contract: `Hash`, `KeyDerivation`, `ChaCha20Poly1305`, `Ed25519`, `X25519` witnesses, keys, nonces, errors, and SRP-6a | `BigInteger`, `Modular`, FP. No cryptography library. |
+| `CalxCryptoLive` | the live witnesses over swift-crypto: `Hash.sha512`, `KeyDerivation.hkdfSHA512`, `ChaCha20Poly1305()`, `Ed25519()`, `X25519()`, … | swift-crypto, only with the `CalxCryptoLive` trait |
+
+```swift
+import CalxCrypto
+import CalxCryptoLive                    // only where World is built
+
+struct World {
+    let sha512 = Hash.sha512
+    let hkdf = KeyDerivation.hkdfSHA512   // macOS 11 / iOS 14 on Apple platforms
+    let aead = ChaCha20Poly1305()
+    let ed25519 = Ed25519()
+    let x25519 = X25519()
+}
+```
+
+Every witness also has a memberwise-style init taking its operations (`Ed25519(verifyingKey:sign:isValid:)`, `ChaCha20Poly1305(seal:open:)`, `Hash(byteCount:digestOfChunks:)`, …), which is how tests and other backends plug in.
+
+**Why witnesses?** Not every operation is a function. On Apple platforms swift-crypto signs Ed25519 through CryptoKit, which mixes in randomness of its own on every signature and takes no generator to draw it from; elsewhere BoringSSL signs deterministically, as RFC 8032 specifies. Rather than hide that behind a static call, the library never signs by itself: it asks for an `Ed25519`, and the one place that builds it is the one place allowed side effects.
+
+### SRP-6a client
+
+The exchange is three values, each step a pure function of the previous one and the server's message:
+
+```swift
+let session = SRPClient.make(
+    configuration: .homeKit(sha512: world.sha512),    // RFC 5054 3072-bit group, g = 5, Apple's encoding
+    username: Array("Pair-Setup".utf8),
+    password: Array(setupCode.utf8),
+    privateKey: a                                     // injected: 32+ bytes from a secure generator
+)
+.flatMap { $0.respond(salt: s, serverPublicKey: b) }  // → SRPClientProof: send .publicKey (A), .proof (M1)
+.flatMap { $0.verify(serverProof: m2) }                // → SRPSession: .sessionKey (K)
+```
+
+Nothing inside draws randomness or reads a clock, so the same inputs always give the same messages, and tests can replay published vectors. Every abort RFC 5054 asks for is a case of `SRPError`: `B ≡ 0 (mod N)`, `u = 0`, a server proof that doesn't match, lengths that are wrong. The session key is only released by a matching `M2`.
+
+The formulas themselves (`SRP.multiplier`, `passwordKey`, `scrambler`, `clientSecret`, `sessionKey`, `clientProof`, `serverProof`) are public pure functions of a `SRPConfiguration` (group, `Hash`, encoding), so the same code passes RFC 5054's SHA-1 test vectors and the HomeKit specification's SHA-512 ones.
+
+**The padding catch.** Implementations agree on `k = H(N ‖ PAD(g))` and `u = H(PAD(A) ‖ PAD(B))`, but not on whether leading zero bytes are kept in `K = H(S)`, in `A` and `B` inside `M1`, or in `A` inside `M2`. When `A`, `B` and `S` have no leading zero byte, every variant agrees. When one does (about 3 times in 256), a mismatch makes pairing fail at random. `SRPEncoding` names the choice:
+
+| Encoding | `K = H(S)` | `A`, `B` in `M1` | `A` in `M2` | Used by |
+|---|---|---|---|---|
+| `.appleHomeKit` (in `.homeKit(sha512:)`) | no leading zeros | no leading zeros | padded | Apple's HomeKit ADK (HomePod, Apple TV); HAP-python tries it first |
+| `.padded` | padded | padded | padded | homebridge's fast-srp-hap, aiohomekit ≥ 4 |
+
+The tests pin both variants on cases where they differ (a leading zero in `A`, then in `S`), against an independent Python implementation.
+
+**How fast?** One full client exchange (build A, answer salt and B, check M2) takes 12 ms in release on an x86_64 Mac, with about 750 allocations: three modular exponentiations with 256-, 512- and about 1024-bit exponents. `swift package --disable-sandbox benchmark --target CalxCryptoBenchmarks` in `BenchmarkSuite/`.
+
+### The other witnesses
+
+| Witness | Operations (all return `Result` with a specific error, except `Hash` and `isValid`) |
+|---|---|
+| `Hash` (SHA-512, SHA-384, SHA-256, SHA-1) | `digest(_:)`, `digest(chunks:)` (a fold, never holding the whole stream), `byteCount` |
+| `KeyDerivation` (HKDF, RFC 5869) | `derive(_:parameters:)`; `deriving(_:)` as a `Reader<HKDFParameters, …>`. The output length is checked before the implementation runs. |
+| `ChaCha20Poly1305` (RFC 8439) | `seal` / `open` over `ciphertext ‖ tag`; `sealing` / `opening` as Kleisli arrows; `sealFrames` / `openFrames` threading a counter nonce as `Stateful<UInt64, …>` |
+| `Ed25519` (RFC 8032) | `sign`, `verify` (the message back, for pipelines), `isValid`, `verifyingKey(for:)`; `Ed25519.signing` / `verifying` / `derivingVerifyingKey` as `Reader<Ed25519, …>` |
+| `X25519` (RFC 7748) | `publicKey(for:)`, `sharedSecret(_:peerPublicKey:)`; `sharedSecret(with:)` as a `Reader<X25519PrivateKey, …>` |
+
+Keys and nonces are plain values in the contract, checked once by their `make` (`AEADKey.make`, `Ed25519SigningKey.make(seed:)`, `X25519PrivateKey.make`), and never generated inside the library. The nonce builders are pure: `AEADNonce.counter(n)` (4 zero bytes + 64-bit little-endian), `.label("PS-Msg05")` (zero-padded ASCII), `.next` (a `Stateful<UInt64, AEADNonce>`). Arrows compose with `>=>`:
+
+```swift
+let aead = world.aead
+let roundTrip = aead.sealing(key: key, nonce: .counter(0)) >=> aead.opening(key: key, nonce: .counter(0))
+roundTrip(message)   // .success(message)
+
+let (frames, nextCount) = aead.sealFrames(chunks, key: key).runStateful(0)
+
+let proof = Ed25519.signing(message, with: signingKey)  // Reader<Ed25519, Result<[UInt8], SignatureError>>
+proof.runReader(world.ed25519)
+```
+
+`CalxCryptoError` gathers the per-area errors (`.aead`, `.keyDerivation`, `.signature`, `.keyAgreement`, `.srp`) for pipelines that cross areas: `mapError` each arrow into it, then `>=>`.
+
+**Platforms.** The contract has no platform requirements beyond SwiftCalx's. The live witnesses run wherever swift-crypto does (CryptoKit on Apple platforms, BoringSSL elsewhere); `KeyDerivation.hkdfSHA512` and friends need macOS 11, iOS 14, tvOS 14 or watchOS 7 on Apple platforms. Ed25519 signatures from the live witness are randomized on Apple platforms: verify them, don't compare them byte for byte.
+
+**Not constant-time** beyond what swift-crypto gives. The SRP big-integer arithmetic is `Modular`'s (see above); the server-proof comparison is constant-time.
+
+**Read more**: [RFC 5054](https://www.rfc-editor.org/rfc/rfc5054) (SRP-6a for TLS, groups and test vectors); Apple's *HomeKit Accessory Protocol Specification* (pair-setup); [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) (ChaCha20-Poly1305); [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) (HKDF); [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) (Ed25519); [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) (X25519); [swift-crypto](https://github.com/apple/swift-crypto).
+
+---
+
 ## Fibonacci
 
 The famous sequence `0, 1, 1, 2, 3, 5, 8, 13, 21, 34, …` where each term is the sum of the previous two. Shows up in surprising places — phyllotaxis (the arrangement of leaves on a stem), Pascal's triangle diagonals, financial market analysis, computer-science algorithm analysis.
@@ -1087,7 +1187,7 @@ What this means in practice: you can freely use SwiftCalx values across `Task`s,
 | tvOS | 13.0 |
 | watchOS | 6.0 |
 
-Linux, Windows and Android build and pass the test suite in CI. The library uses no Apple-only API outside the `#if canImport(Accelerate)` fast paths, which fall back to portable Swift loops everywhere else. `IntegerNumber`, `BigInteger` and `Modular` have no such paths at all: the same Swift runs everywhere, on 32- and 64-bit targets (limbs are `UInt`).
+Linux, Windows and Android build and pass the test suite in CI. The library uses no Apple-only API outside the `#if canImport(Accelerate)` fast paths, which fall back to portable Swift loops everywhere else. `IntegerNumber`, `BigInteger` and `Modular` have no such paths at all: the same Swift runs everywhere, on 32- and 64-bit targets (limbs are `UInt`). `CalxCrypto` is plain Swift too; `CalxCryptoLive` runs wherever swift-crypto does (BoringSSL off Apple platforms), and its HKDF witnesses need macOS 11, iOS 14, tvOS 14 or watchOS 7 on Apple platforms.
 
 Swift 6.3 toolchain or later. The library builds in Swift 6 language mode with strict concurrency (it's Sendable-clean throughout).
 
@@ -1144,6 +1244,7 @@ The canonical references for the algorithms shipped here:
 - Karatsuba, A. & Ofman, Yu. (1962). *Multiplication of many-digital numbers by automatic computers*. Doklady Akad. Nauk SSSR 145: 293–294.
 - Rabin, M.O. (1980). *Probabilistic algorithm for testing primality*. J. Number Theory 12(1): 128–138.
 - [RFC 5054](https://www.rfc-editor.org/rfc/rfc5054) — SRP for TLS, including the 3072-bit group used in the tests.
+- [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439), [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032), [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) — ChaCha20-Poly1305, HKDF, Ed25519 and X25519, with the test vectors `CalxCryptoLiveTests` checks.
 
 **Foundations**:
 - [Wikipedia — Real number](https://en.wikipedia.org/wiki/Real_number); [Vector space](https://en.wikipedia.org/wiki/Vector_space); [Norm (mathematics)](https://en.wikipedia.org/wiki/Norm_(mathematics)); [Matrix (mathematics)](https://en.wikipedia.org/wiki/Matrix_(mathematics)); [Matrix multiplication](https://en.wikipedia.org/wiki/Matrix_multiplication); [Exponentiation by squaring](https://en.wikipedia.org/wiki/Exponentiation_by_squaring).

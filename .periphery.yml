@@ -2,9 +2,15 @@ retain_public: true
 disable_unused_import_analysis: true
 retain_files:
   - Tests/**
+# CalxCryptoLive is empty without its trait.
+build_arguments:
+  - --traits
+  - CalxCryptoLive
 
 targets:
   - BigInteger
+  - CalxCrypto
+  - CalxCryptoLive
   - Calculus
   - IntegerNumber
   - Math
@@ -14,6 +20,8 @@ targets:
   - RungeKutta
   - SwiftCalx
   - BigIntegerTests
+  - CalxCryptoLiveTests
+  - CalxCryptoTests
   - CalculusTests
   - IntegerNumberTests
   - MathOperatorsTests

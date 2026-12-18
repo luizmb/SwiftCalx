@@ -32,6 +32,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `isProbablePrime(witnesses:)` / `isProbablePrime(rounds:)` (a `Gen`) / `isProbablePrime(rounds:using:)`. A 3072-bit `modPow` takes about
   18 ms in release on x86_64 and allocates 9 times, whatever the exponent's length (`BenchmarkSuite`'s new `BigIntegerBenchmarks`). Not constant-time; the docs say where that matters.
 - The `SwiftCalx` umbrella re-exports `IntegerNumber`, `BigInteger` and `Modular`.
+- `CalxCrypto` product: SRP-6a, and a contract for the cryptography pairing needs, with no
+  cryptography library. Every primitive is a protocol witness (a struct of its operations), injected
+  like a location service: `Hash` (digest, fold over chunks), `KeyDerivation` (HKDF; `Reader` over
+  `HKDFParameters`), `ChaCha20Poly1305` (seal/open, Kleisli `sealing`/`opening`,
+  `sealFrames`/`openFrames` over a `Stateful` counter), `Ed25519` (`Reader<Ed25519, …>` forms) and
+  `X25519`, plus pure keys, nonces (`AEADNonce.counter`, `label`, `next`), specific errors and
+  `CalxCryptoError` to join them. Not re-exported by the umbrella.
+  - SRP-6a client (`SRPClient` → `SRPClientProof` → `SRPSession`), pure: the private value is
+    injected, each step returns `Result<…, SRPError>`, and the RFC 5054 aborts (`B ≡ 0`, `u = 0`)
+    and the `M2` check are cases. Group, `Hash` and `SRPEncoding` are parameters;
+    `.homeKit(sha512:)` is the 3072-bit group with Apple's ADK encoding, `.padded` the fast-srp-hap
+    one. The formulas are public in `SRP`. Tested against RFC 5054 Appendix B (SHA-1), the HomeKit
+    specification's SHA-512 vectors, both encodings where they differ, and a test-only server. One
+    exchange: 12 ms.
+- `CalxCryptoLive` product, behind the new `CalxCryptoLive` package trait (the only path to the new
+  swift-crypto dependency, `3.0.0 ..< 6.0.0`; without the trait swift-crypto isn't fetched and the
+  module is empty): the live witnesses for the program's edge. `Hash.sha512` / `sha384` / `sha256` /
+  `insecureSHA1`, `KeyDerivation.hkdfSHA512` / `hkdfSHA256` (macOS 11+ on Apple platforms),
+  `ChaCha20Poly1305()`, `Ed25519()` (randomized by CryptoKit on Apple platforms, deterministic
+  elsewhere) and `X25519()`.
 
 ### Fixed
 - A stopped RK45 integration kept what it had computed only to throw it away. `RungeKutta45.Failure`

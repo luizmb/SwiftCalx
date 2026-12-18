@@ -32,6 +32,7 @@ jobs:
       - name: Generate Documentation
         run: |
           swift package \
+            --traits CalxCryptoLive \
             --allow-writing-to-directory .docs \
             generate-documentation \
             --target Math \
@@ -42,6 +43,8 @@ jobs:
             --target IntegerNumber \
             --target BigInteger \
             --target Modular \
+            --target CalxCrypto \
+            --target CalxCryptoLive \
             --target SwiftCalx \
             --enable-experimental-combined-documentation \
             --output-path .docs \

@@ -8,7 +8,7 @@ let package = Package(
     name: "SwiftCalxBenchmarks",
     platforms: [.macOS(.v13), .iOS(.v16), .tvOS(.v16), .watchOS(.v9)],
     dependencies: [
-        .package(path: ".."),
+        .package(path: "..", traits: ["CalxCryptoLive"]),
         .package(url: "https://github.com/luizmb/FP.git", from: "3.0.0"),
         .package(url: "https://github.com/ordo-one/benchmark", from: "1.4.0")
     ],
@@ -35,6 +35,18 @@ let package = Package(
                 .product(name: "Benchmark", package: "benchmark")
             ],
             path: "Benchmarks/BigIntegerBenchmarks",
+            plugins: [
+                .plugin(name: "BenchmarkPlugin", package: "benchmark")
+            ]
+        ),
+        .executableTarget(
+            name: "CalxCryptoBenchmarks",
+            dependencies: [
+                .product(name: "CalxCryptoLive", package: "SwiftCalx"),
+                .product(name: "Modular", package: "SwiftCalx"),
+                .product(name: "Benchmark", package: "benchmark")
+            ],
+            path: "Benchmarks/CalxCryptoBenchmarks",
             plugins: [
                 .plugin(name: "BenchmarkPlugin", package: "benchmark")
             ]
