@@ -12,6 +12,7 @@ builder:
         - IntegerNumber
         - BigInteger
         - Modular
+        - CalxCrypto
     - platform: ios
     - platform: tvos
     - platform: watchos
