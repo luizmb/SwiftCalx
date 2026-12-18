@@ -883,7 +883,18 @@ BigInt(-7) % 2                                // -1
 BigInt(-1) >> 100                             // -1 (arithmetic shift)
 ```
 
-Both are full `BinaryInteger`s (`BigUInt` is an `UnsignedInteger`, `BigInt` a `SignedInteger`), so generic integer code accepts them: `String(x, radix:)`, `Int(exactly: x)`, `x.isMultiple(of:)`, ranges, `NumericMonoid<BigInt>.Sum` from FP. They're also `Hashable`, `Codable` (as a decimal string, so JSON's doubles never round them), `LosslessStringConvertible` and `Sendable`.
+Both are full `BinaryInteger`s (`BigUInt` is an `UnsignedInteger`, `BigInt` a `SignedInteger`), so generic integer code accepts them: `String(x, radix:)`, `Int(exactly: x)`, `x.isMultiple(of:)`, ranges and `for i in a..<b`. They're also `Hashable`, `Codable` (as a decimal string, so JSON's doubles never round them), `LosslessStringConvertible` and `Sendable`.
+
+**Monoids**, spelled as FP spells them for `Int`:
+
+```swift
+mconcat(values.map { BigUInt.Monoids.Sum($0) }).rawValue       // Σ values, 0 for none
+mconcat(values.map { BigInt.Monoids.Product($0) }).rawValue    // Π values, 1 for none
+mconcat((1...30).map { BigUInt.Monoids.Product(BigUInt($0)) })  // 30!, no overflow
+mconcat(values.map { BigUInt.Monoids.Max($0) }).rawValue       // the largest, 0 for none
+```
+
+`Max` needs a least value for its identity: `BigUInt` has one (0, its `HasMin` bound), `BigInt` doesn't, and neither has a greatest value for `Min`. Where there's no identity, FP's `Min<T>` / `Max<T>` semigroups still combine any two values.
 
 Two operations trap on `UInt` but can't here, because this library never crashes:
 
@@ -915,7 +926,7 @@ var rng = SplitMix64(seed: 42)               // same seed, same values, on every
 pair.run(&rng)                               // (a, b), the same pair every time
 ```
 
-Each `Gen` is the matching `BigUInt.random(bitCount:using:)`, `random(below:using:)` or `random(in:using:)` as a value; those take the generator `inout` when that reads better.
+`Gen.bigInt(in:)` is `Gen.int(in:)` for big integers, over a closed or half-open range; `Gen.bigUInt(in:)` takes either too. Each `Gen` is the matching `BigUInt.random(bitCount:using:)`, `random(below:using:)` or `BigUInt` / `BigInt` `random(in:using:)` as a value; those take the generator `inout` when that reads better. An empty half-open range gives its lower bound where `Int.random(in:)` would trap.
 
 Under the hood: `UInt` limbs, least significant first; schoolbook multiplication below 96 limbs (6144 bits) and Karatsuba above, a threshold measured rather than guessed; Knuth's Algorithm D for division.
 

@@ -40,7 +40,10 @@ let integers: [Target] = [
             .product(name: "DataStructure", package: "FP")
         ]
     ),
-    .target(name: "BigInteger", dependencies: ["IntegerNumber", .product(name: "DataStructure", package: "FP")]),
+    .target(
+        name: "BigInteger",
+        dependencies: ["IntegerNumber", .product(name: "CoreFP", package: "FP"), .product(name: "DataStructure", package: "FP")]
+    ),
     .target(name: "IntegerNumber")
 ]
 

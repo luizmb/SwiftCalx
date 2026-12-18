@@ -198,4 +198,24 @@ public extension BigUInt {
     static func random<G: RandomNumberGenerator>(in range: ClosedRange<BigUInt>, using generator: inout G) -> BigUInt {
         range.lowerBound + random(below: range.upperBound - range.lowerBound + 1, using: &generator)
     }
+
+    /// A uniformly random value in `range`; `range.lowerBound` when the range is empty, where
+    /// `Int.random(in:)` would trap.
+    static func random<G: RandomNumberGenerator>(in range: Range<BigUInt>, using generator: inout G) -> BigUInt {
+        range.lowerBound + random(below: range.upperBound - range.lowerBound, using: &generator)
+    }
+}
+
+public extension BigInt {
+    /// A uniformly random value in `range`. The generator is a parameter, so a seeded one gives the
+    /// same value every time.
+    static func random<G: RandomNumberGenerator>(in range: ClosedRange<BigInt>, using generator: inout G) -> BigInt {
+        range.lowerBound + BigInt(BigUInt.random(below: (range.upperBound - range.lowerBound).magnitude + 1, using: &generator))
+    }
+
+    /// A uniformly random value in `range`; `range.lowerBound` when the range is empty, where
+    /// `Int.random(in:)` would trap.
+    static func random<G: RandomNumberGenerator>(in range: Range<BigInt>, using generator: inout G) -> BigInt {
+        range.lowerBound + BigInt(BigUInt.random(below: (range.upperBound - range.lowerBound).magnitude, using: &generator))
+    }
 }

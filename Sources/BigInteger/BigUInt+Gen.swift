@@ -2,7 +2,7 @@
 
 import DataStructure
 
-// Random big integers as FP `Gen`s: descriptions `(inout R) -> BigUInt` that draw only from the
+// Random big integers as FP `Gen`s: descriptions `(inout R) -> BigUInt` (or `BigInt`) that draw only from the
 // generator they're run with. Same seed, same values; nothing here reaches for system entropy.
 //
 //     var rng = SplitMix64(seed: 42)
@@ -25,5 +25,20 @@ public extension Stateful where S: RandomNumberGenerator & Sendable {
     /// A uniformly random `BigUInt` in `range`.
     static func bigUInt(in range: ClosedRange<BigUInt>) -> Gen<S, BigUInt> where A == BigUInt {
         Gen<S, BigUInt> { rng in BigUInt.random(in: range, using: &rng) }
+    }
+
+    /// A uniformly random `BigUInt` in `range`; `range.lowerBound` when it's empty.
+    static func bigUInt(in range: Range<BigUInt>) -> Gen<S, BigUInt> where A == BigUInt {
+        Gen<S, BigUInt> { rng in BigUInt.random(in: range, using: &rng) }
+    }
+
+    /// A uniformly random `BigInt` in `range`: `Gen.int(in:)` for big integers.
+    static func bigInt(in range: ClosedRange<BigInt>) -> Gen<S, BigInt> where A == BigInt {
+        Gen<S, BigInt> { rng in BigInt.random(in: range, using: &rng) }
+    }
+
+    /// A uniformly random `BigInt` in `range`; `range.lowerBound` when it's empty.
+    static func bigInt(in range: Range<BigInt>) -> Gen<S, BigInt> where A == BigInt {
+        Gen<S, BigInt> { rng in BigInt.random(in: range, using: &rng) }
     }
 }
