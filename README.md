@@ -903,13 +903,19 @@ n.bigEndianBytes(width: 4)                    // .success([0, 0, 1, 0]): SRP's P
 n.bigEndianBytes(width: 1)                    // .failure(.doesNotFit(required: 2, available: 1))
 ```
 
-**Random** values take the generator as a parameter (seed it for reproducible tests, use `SystemRandomNumberGenerator` for secrets):
+**Random** values never come from nowhere: they're FP `Gen`s, descriptions that draw only from the generator you run them with. Seed FP's `SplitMix64` for reproducible tests; hand a `SystemRandomNumberGenerator` in at the edge of your program for secrets:
 
 ```swift
-var generator = SystemRandomNumberGenerator()
-let secret = BigUInt.random(bitCount: 256, using: &generator)
-let below = BigUInt.random(below: p, using: &generator)
+import DataStructure
+
+typealias G<Value> = Gen<SplitMix64, Value>
+let pair = G<BigUInt>.bigUInt(bitCount: 256).flatMap { a in G<BigUInt>.bigUInt(below: p).map { b in (a, b) } }
+
+var rng = SplitMix64(seed: 42)               // same seed, same values, on every platform
+pair.run(&rng)                               // (a, b), the same pair every time
 ```
+
+Each `Gen` is the matching `BigUInt.random(bitCount:using:)`, `random(below:using:)` or `random(in:using:)` as a value; those take the generator `inout` when that reads better.
 
 Under the hood: `UInt` limbs, least significant first; schoolbook multiplication below 96 limbs (6144 bits) and Karatsuba above, a threshold measured rather than guessed; Knuth's Algorithm D for division.
 
@@ -946,11 +952,11 @@ let product = mconcat(values.map { Residue.Product(Residue.lift($0)) })
 context.value(of: product.reader.runReader(context))   // (v₁ · v₂ · … · vₖ) mod N
 ```
 
-**Primality**: Miller–Rabin, after trial division by the primes below 200. Pass the witnesses, or a generator to draw them:
+**Primality**: Miller–Rabin, after trial division by the primes below 200. Pass the witnesses, or let a `Gen` draw them:
 
 ```swift
 BigUInt(561).isProbablePrime(witnesses: BigUInt.firstTwelvePrimes)   // false (Carmichael)
-n.isProbablePrime(rounds: 40, using: &generator)                      // composite passes with p ≤ 4⁻⁴⁰
+n.isProbablePrime(rounds: 40).run(&rng)                               // composite passes with p ≤ 4⁻⁴⁰
 ```
 
 **How fast?** Medians on an x86_64 Mac, release build: a 3072-bit `modPow` with a full 3072-bit exponent takes 18 ms, with a 256-bit exponent 1.6 ms, and allocates 9 times either way (the products write into one reused workspace); a 3072 × 3072-bit multiplication 5 µs; reducing a 6144-bit product mod a 3072-bit modulus 12 µs; a 3072-bit inverse 1.3 ms with 3 allocations (odd moduli use the binary extended Euclidean algorithm, in place). Measure on your own hardware from `BenchmarkSuite/` with `swift package --disable-sandbox benchmark --target BigIntegerBenchmarks`.

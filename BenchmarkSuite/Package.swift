@@ -31,6 +31,7 @@ let package = Package(
             name: "BigIntegerBenchmarks",
             dependencies: [
                 .product(name: "Modular", package: "SwiftCalx"),
+                .product(name: "DataStructure", package: "FP"),
                 .product(name: "Benchmark", package: "benchmark")
             ],
             path: "Benchmarks/BigIntegerBenchmarks",

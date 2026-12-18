@@ -1,5 +1,6 @@
 import Benchmark
 import BigInteger
+import DataStructure
 import Modular
 
 // The SRP-6a hot paths at the RFC 5054 3072-bit group's size: `modPow` with a full-size and a
@@ -15,19 +16,6 @@ func config() -> Benchmark.Configuration {
     )
 }
 
-/// A fixed generator, so every run measures the same operands.
-struct SplitMix64: RandomNumberGenerator {
-    var state: UInt64
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-}
-
 /// RFC 5054 Appendix A, 3072-bit group.
 let modulus = BigUInt(hex: """
 FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DD\
@@ -41,7 +29,7 @@ BBE117577A615D6C770988C0BAD946E208E24FA074E5AB3143DB5BFCE0FD108E4B82D120A93AD2CA
 """) ?? 0
 
 let benchmarks: @Sendable () -> Void = {
-    var generator = SplitMix64(state: 1)
+    var generator = SplitMix64(seed: 1) // FP's: fixed seed, same operands every run
     let fullExponent = BigUInt.random(below: modulus, using: &generator)
     let shortExponent = BigUInt.random(bitCount: 256, using: &generator)
     let lhs = BigUInt.random(below: modulus, using: &generator)

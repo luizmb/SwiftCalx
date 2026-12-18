@@ -17,8 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`SignedInteger`), both `ℤ`, `Hashable`, `Codable` (decimal string), `LosslessStringConvertible`,
   `Sendable`. Schoolbook multiplication below 96 limbs and Karatsuba above (measured crossover),
   Knuth's Algorithm D for division. Radix 2–36 text, `hex`, big/little-endian bytes with
-  `bigEndianBytes(width:)` padding (`BigIntegerError.doesNotFit`), random values from an injected
-  generator. Nothing traps: `BigUInt` subtraction below zero gives `0` (`subtractingChecked(_:)`
+  `bigEndianBytes(width:)` padding (`BigIntegerError.doesNotFit`), and random values only from an
+  injected generator: FP `Gen`s (`Gen.bigUInt(bitCount:)`, `bigUInt(below:)`, `bigUInt(in:)`) or
+  the matching `BigUInt.random(…, using:)`. Nothing traps: `BigUInt` subtraction below zero gives `0` (`subtractingChecked(_:)`
   returns a `Result`), and `x / 0 == 0`, `x % 0 == x`.
 - `Modular` product: `MontgomeryContext` (one per odd modulus; `.evenModulus` / `.zeroModulus`
   otherwise), `Residue` with `add`, `subtract`, `negate`, `multiply`, sliding-window `power` and
@@ -26,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Residue.Sum` / `Residue.Product` monoids over those readers; `BigUInt.modPow(_:)`,
   `power(_:modulo:)` (any non-zero modulus), `inverse(modulo:)` (binary extended Euclid in place
   for odd moduli: 1.3 ms and 3 allocations at 3072 bits) and Miller–Rabin
-  `isProbablePrime(witnesses:)` / `isProbablePrime(rounds:using:)`. A 3072-bit `modPow` takes about
+  `isProbablePrime(witnesses:)` / `isProbablePrime(rounds:)` (a `Gen`) / `isProbablePrime(rounds:using:)`. A 3072-bit `modPow` takes about
   18 ms in release on x86_64 and allocates 9 times, whatever the exponent's length (`BenchmarkSuite`'s new `BigIntegerBenchmarks`). Not constant-time; the docs say where that matters.
 - The `SwiftCalx` umbrella re-exports `IntegerNumber`, `BigInteger` and `Modular`.
 

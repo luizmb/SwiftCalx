@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import BigInteger
+import DataStructure
 import IntegerNumber
 
 public extension BigUInt {
@@ -91,6 +92,17 @@ public extension BigUInt {
             witnesses.append(BigUInt.random(in: 2...self - 2, using: &generator))
         }
         return isProbablePrime(witnesses: witnesses)
+    }
+
+    /// ``isProbablePrime(rounds:using:)`` as a `Gen`: the witnesses are drawn when it runs, from
+    /// the generator it's run with.
+    ///
+    /// ```swift
+    /// var rng = SplitMix64(seed: 7)
+    /// n.isProbablePrime(rounds: 40).run(&rng)
+    /// ```
+    func isProbablePrime<R: RandomNumberGenerator & Sendable>(rounds: Int) -> Gen<R, Bool> {
+        Gen<R, Bool> { rng in isProbablePrime(rounds: rounds, using: &rng) }
     }
 
     /// The first twelve primes: Miller–Rabin with these as witnesses is exact below

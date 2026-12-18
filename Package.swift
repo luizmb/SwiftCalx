@@ -40,7 +40,7 @@ let integers: [Target] = [
             .product(name: "DataStructure", package: "FP")
         ]
     ),
-    .target(name: "BigInteger", dependencies: ["IntegerNumber"]),
+    .target(name: "BigInteger", dependencies: ["IntegerNumber", .product(name: "DataStructure", package: "FP")]),
     .target(name: "IntegerNumber")
 ]
 
@@ -68,8 +68,11 @@ let package = Package(
     ],
     targets: customOperator + calculus + integers + [
         .target(name: "SwiftCalx", dependencies: ["RungeKutta", "MathOperators", "Modular"]),
-        .testTarget(name: "IntegerNumberTests", dependencies: ["IntegerNumber"]),
-        .testTarget(name: "BigIntegerTests", dependencies: ["BigInteger", .product(name: "CoreFP", package: "FP")]),
+        .testTarget(name: "IntegerNumberTests", dependencies: ["IntegerNumber", .product(name: "DataStructure", package: "FP")]),
+        .testTarget(
+            name: "BigIntegerTests",
+            dependencies: ["BigInteger", .product(name: "CoreFP", package: "FP"), .product(name: "DataStructure", package: "FP")]
+        ),
         .testTarget(
             name: "ModularTests",
             dependencies: ["Modular", .product(name: "CoreFP", package: "FP"), .product(name: "DataStructure", package: "FP")]

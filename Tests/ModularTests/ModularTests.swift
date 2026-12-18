@@ -229,6 +229,14 @@ func hex(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) -> B
         #expect(BigUInt(3).isProbablePrime(rounds: 5, using: &generator))
     }
 
+    @Test func primalityAsGen() {
+        var generator = SplitMix64(seed: 35)
+        let mersenne127 = (BigUInt(1) << 127) - 1
+        #expect(mersenne127.isProbablePrime(rounds: 20).run(&generator))
+        #expect(!(mersenne127 * 3).isProbablePrime(rounds: 20).run(&generator))
+        #expect(!BigUInt(561).isProbablePrime(rounds: 20).run(&generator))
+    }
+
     @Test func carmichaelNumbersAreComposite() {
         for carmichael: BigUInt in [561, 41_041, 825_265, 321_197_185, 3_215_031_751] {
             #expect(!carmichael.isProbablePrime(witnesses: BigUInt.firstTwelvePrimes))
