@@ -45,6 +45,10 @@ The name is from Latin *calx* — a small stone used for reckoning in ancient Ro
     - [Dense output — querying the trajectory at chosen times](#dense-output--querying-the-trajectory-at-chosen-times)
   - [Choosing between RK4 and RK45](#choosing-between-rk4-and-rk45)
   - [SimpsonWeightedAverage — the weighting underneath](#simpsonweightedaverage--the-weighting-underneath)
+- [Integers, big integers and modular arithmetic](#integers-big-integers-and-modular-arithmetic)
+  - [ℤ — integers as a protocol](#ℤ--integers-as-a-protocol)
+  - [BigUInt and BigInt](#biguint-and-bigint)
+  - [Modular arithmetic](#modular-arithmetic)
 - [Fibonacci](#fibonacci)
 - [Operators](#operators)
 - [Logarithms](#logarithms)
@@ -92,6 +96,7 @@ Then pick a product for each target that needs it:
         // .product(name: "Math", package: "SwiftCalx"),
         // .product(name: "Calculus", package: "SwiftCalx"),
         // .product(name: "RungeKutta", package: "SwiftCalx"),
+        // .product(name: "Modular", package: "SwiftCalx"),
     ]
 )
 ```
@@ -105,6 +110,8 @@ Then pick a product for each target that needs it:
 | `Calculus` | `Calculus` + `MathOperators` | You want derivatives, Taylor, Fibonacci. |
 | `CalculusNoOperators` | `Calculus` only | Calculus without custom operators. |
 | `RungeKutta` | `RungeKutta` + `MathOperators` | You want ODE solvers (which use matrices, hence the operators). |
+| `BigInteger` | `BigInteger` + `IntegerNumber` | You want `BigUInt` / `BigInt` and the `ℤ` protocol. |
+| `Modular` | `Modular` + `BigInteger` + `IntegerNumber` | You want `modPow`, inverses, Montgomery residues, Miller–Rabin. |
 | `SwiftCalx` | All of the above | You want everything; one-line `import SwiftCalx`. |
 
 The `*NoOperators` variants exist for projects that want strict control over global operator declarations (e.g. when interop with another library that defines conflicting operators is needed).
@@ -840,6 +847,137 @@ Extracted to its own namespace so the algorithm and the weighting are decoupled.
 
 ---
 
+## Integers, big integers and modular arithmetic
+
+Three products for exact whole-number work, with no floating point anywhere: `IntegerNumber` (the `ℤ` protocol), `BigInteger` (arbitrary-precision `BigUInt` and `BigInt`) and `Modular` (arithmetic in ℤ/Nℤ: Montgomery multiplication, `modPow`, inverses, Miller–Rabin). Together they're enough to run SRP-6a (the password protocol HomeKit and AirPlay 2 pairing use) in pure Swift, on every platform, with no OpenSSL.
+
+### ℤ — integers as a protocol
+
+`ℤ` (also typealiased as `Integer`) is the integer ring: every `BinaryInteger` that's `Sendable`. `Int`, `UInt`, the fixed-width types, `BigUInt` and `BigInt` conform. It adds what `BinaryInteger` leaves out:
+
+```swift
+import IntegerNumber
+
+17.divided(by: 5)                // .success(quotient 3, remainder 2)
+17.divided(by: 0)                // .failure(.divisionByZero), no trap
+Int.min.divided(by: -1)          // .failure(.overflow)
+(-7).euclideanDivided(by: 2)     // .success(quotient -4, remainder 1): remainder never negative
+12.gcd(-18)                      // 6, as a magnitude, so Int.min.gcd(0) doesn't overflow
+240.extendedGCD(46)              // gcd 2, x -9, y 47: 240·(-9) + 46·47 = 2
+```
+
+`ℤ` deliberately does **not** conform to `ℝ`. Integer division isn't closed (`7 / 2` has a quotient and a remainder, not an answer), and integers have no NaN, no epsilon, no `eⁿ` and no square root. A rational or decimal type built on `BigInt` could conform to `ℝ` the way `Decimal` does.
+
+### BigUInt and BigInt
+
+```swift
+import BigInteger
+
+let p = BigUInt(1) << 255 - 19                // 2²⁵⁵ − 19
+p.significantBitCount                         // 255
+p.hex                                         // "7fff…ffed"
+BigUInt("1267650600228229401496703205376")    // 2¹⁰⁰, from decimal
+BigUInt("zz", radix: 36)                      // 1295
+BigInt(-7) / 2                                // -3 (truncated, like Int)
+BigInt(-7) % 2                                // -1
+BigInt(-1) >> 100                             // -1 (arithmetic shift)
+```
+
+Both are full `BinaryInteger`s (`BigUInt` is an `UnsignedInteger`, `BigInt` a `SignedInteger`), so generic integer code accepts them: `String(x, radix:)`, `Int(exactly: x)`, `x.isMultiple(of:)`, ranges and `for i in a..<b`. They're also `Hashable`, `Codable` (as a decimal string, so JSON's doubles never round them), `LosslessStringConvertible` and `Sendable`.
+
+**Monoids**, spelled as FP spells them for `Int`:
+
+```swift
+mconcat(values.map { BigUInt.Monoids.Sum($0) }).rawValue       // Σ values, 0 for none
+mconcat(values.map { BigInt.Monoids.Product($0) }).rawValue    // Π values, 1 for none
+mconcat((1...30).map { BigUInt.Monoids.Product(BigUInt($0)) })  // 30!, no overflow
+mconcat(values.map { BigUInt.Monoids.Max($0) }).rawValue       // the largest, 0 for none
+```
+
+`Max` needs a least value for its identity: `BigUInt` has one (0, its `HasMin` bound), `BigInt` doesn't, and neither has a greatest value for `Min`. Where there's no identity, FP's `Min<T>` / `Max<T>` semigroups still combine any two values.
+
+Two operations trap on `UInt` but can't here, because this library never crashes:
+
+| Operation | `UInt` | `BigUInt` | Checked form |
+|---|---|---|---|
+| `3 - 5` | traps | `0` (truncated subtraction) | `subtractingChecked(_:)` → `Result` |
+| `a / 0`, `a % 0` | traps | `0` and `a`, so `(a / b) * b + a % b == a` still holds | `divided(by:)` → `Result` |
+
+The same convention as Lean and Coq use for natural numbers. When the edge case matters, use the `Result` form.
+
+**Bytes**, for protocols that hash numbers:
+
+```swift
+let n = BigUInt(bigEndian: [0x01, 0x00])      // 256
+n.bigEndianBytes                              // [1, 0]: shortest form, [] for zero
+n.bigEndianBytes(width: 4)                    // .success([0, 0, 1, 0]): SRP's PAD()
+n.bigEndianBytes(width: 1)                    // .failure(.doesNotFit(required: 2, available: 1))
+```
+
+**Random** values never come from nowhere: they're FP `Gen`s, descriptions that draw only from the generator you run them with. Seed FP's `SplitMix64` for reproducible tests; hand a `SystemRandomNumberGenerator` in at the edge of your program for secrets:
+
+```swift
+import DataStructure
+
+typealias G<Value> = Gen<SplitMix64, Value>
+let pair = G<BigUInt>.bigUInt(bitCount: 256).flatMap { a in G<BigUInt>.bigUInt(below: p).map { b in (a, b) } }
+
+var rng = SplitMix64(seed: 42)               // same seed, same values, on every platform
+pair.run(&rng)                               // (a, b), the same pair every time
+```
+
+`Gen.bigInt(in:)` is `Gen.int(in:)` for big integers, over a closed or half-open range; `Gen.bigUInt(in:)` takes either too. Each `Gen` is the matching `BigUInt.random(bitCount:using:)`, `random(below:using:)` or `BigUInt` / `BigInt` `random(in:using:)` as a value; those take the generator `inout` when that reads better. An empty half-open range gives its lower bound where `Int.random(in:)` would trap.
+
+Under the hood: `UInt` limbs, least significant first; schoolbook multiplication below 96 limbs (6144 bits) and Karatsuba above, a threshold measured rather than guessed; Knuth's Algorithm D for division.
+
+### Modular arithmetic
+
+`MontgomeryContext` holds everything Montgomery multiplication needs for one odd modulus. Build it once, then every product mod N costs multiplications and shifts, never a long division:
+
+```swift
+import Modular
+
+let context = try MontgomeryContext.make(modulus: n).get()   // .failure(.evenModulus) for even n
+context.power(g, secret)                     // gᵃ mod N, sliding-window exponentiation
+BigUInt(3).inverse(modulo: 11)               // .success(4): 3·4 = 12 ≡ 1
+BigUInt(6).inverse(modulo: 9)                // .failure(.notInvertible)
+BigUInt(5).power(3, modulo: 23)              // .success(10): any non-zero modulus, even ones too
+```
+
+The modulus is an **environment**, never a global: every operation on `Residue` (an element of ℤ/Nℤ, kept in Montgomery form) is a `Reader<MontgomeryContext, …>`, so a whole computation is written first and given its modulus once, at the end:
+
+```swift
+let publicKey = g.modPow(secret)             // Reader<MontgomeryContext, BigUInt>
+publicKey.runReader(context)
+
+let shared = Residue.lift(g)
+    .flatMap { Residue.power($0, secret) }
+    .flatMap(Residue.value)
+shared.runReader(context)
+```
+
+Addition and multiplication mod N are monoids, but their identities depend on N, which a `static var identity` can't be given. So `Residue.Sum` and `Residue.Product` are monoids of readers: fold with `mconcat`, then run once.
+
+```swift
+let product = mconcat(values.map { Residue.Product(Residue.lift($0)) })
+context.value(of: product.reader.runReader(context))   // (v₁ · v₂ · … · vₖ) mod N
+```
+
+**Primality**: Miller–Rabin, after trial division by the primes below 200. Pass the witnesses, or let a `Gen` draw them:
+
+```swift
+BigUInt(561).isProbablePrime(witnesses: BigUInt.firstTwelvePrimes)   // false (Carmichael)
+n.isProbablePrime(rounds: 40).run(&rng)                               // composite passes with p ≤ 4⁻⁴⁰
+```
+
+**How fast?** Medians on an x86_64 Mac, release build: a 3072-bit `modPow` with a full 3072-bit exponent takes 18 ms, with a 256-bit exponent 1.6 ms, and allocates 9 times either way (the products write into one reused workspace); a 3072 × 3072-bit multiplication 5 µs; reducing a 6144-bit product mod a 3072-bit modulus 12 µs; a 3072-bit inverse 1.3 ms with 3 allocations (odd moduli use the binary extended Euclidean algorithm, in place). Measure on your own hardware from `BenchmarkSuite/` with `swift package --disable-sandbox benchmark --target BigIntegerBenchmarks`.
+
+**Not constant-time.** Running time depends on the values (the window lookups, the final Montgomery subtraction, Algorithm D's corrections). That's fine for a client proving knowledge of a fixed, short-lived PIN, or for anything public, but don't use it where an attacker can time operations on a long-term secret.
+
+**Read more**: Montgomery, P. (1985), *Modular multiplication without trial division*, Math. Comp. 44(170); Hankerson, Menezes & Vanstone (2004), *Guide to Elliptic Curve Cryptography*, Algorithm 2.22 (binary inversion); Koç, Acar & Kaliski (1996), *Analyzing and comparing Montgomery multiplication algorithms*, IEEE Micro 16(3); Knuth, *TAOCP* vol. 2 §4.3.1 (Algorithm D) and §4.6.3 (sliding windows); [RFC 5054](https://www.rfc-editor.org/rfc/rfc5054) (SRP groups).
+
+---
+
 ## Fibonacci
 
 The famous sequence `0, 1, 1, 2, 3, 5, 8, 13, 21, 34, …` where each term is the sum of the previous two. Shows up in surprising places — phyllotaxis (the arrangement of leaves on a stem), Pascal's triangle diagonals, financial market analysis, computer-science algorithm analysis.
@@ -949,7 +1087,7 @@ What this means in practice: you can freely use SwiftCalx values across `Task`s,
 | tvOS | 13.0 |
 | watchOS | 6.0 |
 
-Linux, Windows and Android build and pass the test suite in CI. The library uses no Apple-only API outside the `#if canImport(Accelerate)` fast paths, which fall back to portable Swift loops everywhere else.
+Linux, Windows and Android build and pass the test suite in CI. The library uses no Apple-only API outside the `#if canImport(Accelerate)` fast paths, which fall back to portable Swift loops everywhere else. `IntegerNumber`, `BigInteger` and `Modular` have no such paths at all: the same Swift runs everywhere, on 32- and 64-bit targets (limbs are `UInt`).
 
 Swift 6.3 toolchain or later. The library builds in Swift 6 language mode with strict concurrency (it's Sendable-clean throughout).
 
@@ -998,6 +1136,14 @@ The canonical references for the algorithms shipped here:
 **Simpson's rule**:
 - Burden & Faires, *Numerical Analysis* (Cengage, any edition), §4.4.
 - [Wikipedia — Simpson's rule](https://en.wikipedia.org/wiki/Simpson%27s_rule).
+
+**Integers and modular arithmetic**:
+- Knuth, D.E., *The Art of Computer Programming* vol. 2, *Seminumerical Algorithms* (3rd ed.), §4.3.1 (Algorithm D), §4.5.2 (gcd), §4.6.3 (exponentiation).
+- Montgomery, P.L. (1985). *Modular multiplication without trial division*. Math. Comp. 44(170): 519–521.
+- Koç, Ç.K., Acar, T. & Kaliski, B.S. (1996). *Analyzing and comparing Montgomery multiplication algorithms*. IEEE Micro 16(3): 26–33.
+- Karatsuba, A. & Ofman, Yu. (1962). *Multiplication of many-digital numbers by automatic computers*. Doklady Akad. Nauk SSSR 145: 293–294.
+- Rabin, M.O. (1980). *Probabilistic algorithm for testing primality*. J. Number Theory 12(1): 128–138.
+- [RFC 5054](https://www.rfc-editor.org/rfc/rfc5054) — SRP for TLS, including the 3072-bit group used in the tests.
 
 **Foundations**:
 - [Wikipedia — Real number](https://en.wikipedia.org/wiki/Real_number); [Vector space](https://en.wikipedia.org/wiki/Vector_space); [Norm (mathematics)](https://en.wikipedia.org/wiki/Norm_(mathematics)); [Matrix (mathematics)](https://en.wikipedia.org/wiki/Matrix_(mathematics)); [Matrix multiplication](https://en.wikipedia.org/wiki/Matrix_multiplication); [Exponentiation by squaring](https://en.wikipedia.org/wiki/Exponentiation_by_squaring).

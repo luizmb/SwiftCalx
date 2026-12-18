@@ -1,7 +1,7 @@
 # ``SwiftCalx``
 
 A Swift numerical-methods library — ODE solvers, numerical derivatives, matrix arithmetic,
-and the algebraic foundations they rest on — built on [luizmb/FP](https://github.com/luizmb/FP).
+exact big-integer and modular arithmetic, and the algebraic foundations they rest on — built on [luizmb/FP](https://github.com/luizmb/FP).
 
 ## Overview
 
@@ -14,6 +14,9 @@ The name comes from Latin *calx*, a small stone used for reckoning — the root 
 | `Calculus` | Numerical derivatives and related operations |
 | `RungeKutta` | ODE solvers (RK4, RK45) with trajectory generation |
 | `RealNumber` | The `ℝ` real-number protocol and conformances (`Double`, `Float`, `Float80`) |
+| `IntegerNumber` | The `ℤ` integer-ring protocol: checked and Euclidean division, gcd, Bézout coefficients |
+| `BigInteger` | Arbitrary-precision `BigUInt` and `BigInt`: bytes, radix strings, `Codable` |
+| `Modular` | Arithmetic mod N: Montgomery residues, `modPow`, inverses, Miller–Rabin, the modulus as a `Reader` |
 | `SwiftCalx` | Umbrella — re-exports everything |
 
 Everything follows the FP house style: pure functions, values over side effects, `Sendable`-first,
@@ -35,5 +38,6 @@ let approxE = path.last?.state   // ≈ 2.718
 
 ### Modules
 
-Browse each module's own documentation page: **Math**, **Calculus**, **RungeKutta**, **RealNumber**
+Browse each module's own documentation page: **Math**, **Calculus**, **RungeKutta**, **RealNumber**,
+**IntegerNumber**, **BigInteger**, **Modular**
 (see the module overview table above for what each contains).

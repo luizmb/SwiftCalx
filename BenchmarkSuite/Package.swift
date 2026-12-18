@@ -26,6 +26,18 @@ let package = Package(
             plugins: [
                 .plugin(name: "BenchmarkPlugin", package: "benchmark")
             ]
+        ),
+        .executableTarget(
+            name: "BigIntegerBenchmarks",
+            dependencies: [
+                .product(name: "Modular", package: "SwiftCalx"),
+                .product(name: "DataStructure", package: "FP"),
+                .product(name: "Benchmark", package: "benchmark")
+            ],
+            path: "Benchmarks/BigIntegerBenchmarks",
+            plugins: [
+                .plugin(name: "BenchmarkPlugin", package: "benchmark")
+            ]
         )
     ]
 )

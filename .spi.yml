@@ -9,6 +9,9 @@ builder:
         - Math
         - MathOperators
         - RealNumber
+        - IntegerNumber
+        - BigInteger
+        - Modular
     - platform: ios
     - platform: tvos
     - platform: watchos

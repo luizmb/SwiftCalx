@@ -83,9 +83,10 @@ identifier_name:
 type_name:
   min_length: 1
   max_length: 60
-  # The `ℝ` protocol is named after the mathematical real-number set.
+  # The `ℝ` and `ℤ` protocols are named after the mathematical number sets.
   excluded:
     - ℝ
+    - ℤ
 
 generic_type_name:
   max_length: 30
