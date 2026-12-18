@@ -121,8 +121,10 @@ jobs:
       - name: Build (default traits)
         run: swift build
 
+      # The trait compiles swift-crypto's BoringSSL (C++). The runner's MSVC headers (14.52)
+      # require Clang 22, while Swift 6.3 ships Clang 21: let the STL accept it.
       - name: Test (CalxCryptoLive trait)
-        run: swift test --traits CalxCryptoLive
+        run: swift test --traits CalxCryptoLive -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
 
   test-android:
     name: Build & Test (Android)
