@@ -83,7 +83,7 @@ The library targets **students, scientific Swift developers, and educators** —
 Swift Package Manager. In your `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "1.1.1")
+.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "1.2.0")
 ```
 
 Then pick a product for each target that needs it:
@@ -120,7 +120,7 @@ Then pick a product for each target that needs it:
 `CalxCryptoLive` is the one product with a dependency beyond FP: swift-crypto. It sits behind a package trait, so nobody else fetches swift-crypto. Turn it on in the package that builds your `World`:
 
 ```swift
-.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "1.1.1", traits: ["CalxCryptoLive"])
+.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "1.2.0", traits: ["CalxCryptoLive"])
 ```
 
 The `*NoOperators` variants exist for projects that want strict control over global operator declarations (e.g. when interop with another library that defines conflicting operators is needed).
