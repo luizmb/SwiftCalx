@@ -22,7 +22,7 @@ struct World {
 Everything else takes those values. The module is behind the `CalxCryptoLive` package trait; without it, it's empty and swift-crypto isn't resolved:
 
 ```swift
-.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "1.2.0", traits: ["CalxCryptoLive"])
+.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "2.0.0", traits: ["CalxCryptoLive"])
 ```
 
 ### Platform notes
