@@ -49,8 +49,8 @@ public struct Ed25519VerifyingKey: Sendable, Hashable {
 /// struct World { let ed25519: Ed25519 }
 /// let world = World(ed25519: Ed25519())                        // CalxCryptoLive; the only live instance
 ///
-/// let proof = Ed25519.signing(message, with: key)             // Reader<Ed25519, Result<…>>
-/// proof.runReader(world.ed25519)
+/// let proof = Ed25519.signing(message, with: key)             // ReaderTResult<Ed25519, SignatureError, [UInt8]>
+/// proof.run(world.ed25519)                                   // Result<[UInt8], SignatureError>
 /// ```
 ///
 /// Whatever the implementation, don't compare signatures for equality: verify them.
@@ -98,9 +98,11 @@ public struct Ed25519: Sendable {
 }
 
 public extension Ed25519 {
-    /// Signing, with the implementation read from the environment.
-    static func signing(_ message: [UInt8], with key: Ed25519SigningKey) -> Reader<Ed25519, Result<[UInt8], SignatureError>> {
-        Reader { $0.sign(message, with: key) }
+    /// Signing, with the implementation read from the environment. The forms here are
+    /// `ReaderTResult`s: chain them with `flatMap` (or `>>-`), stopping at the first failure,
+    /// and run the whole chain once with the implementation.
+    static func signing(_ message: [UInt8], with key: Ed25519SigningKey) -> ReaderTResult<Ed25519, SignatureError, [UInt8]> {
+        ReaderTResult { $0.sign(message, with: key) }
     }
 
     /// Verification, with the implementation read from the environment.
@@ -108,12 +110,12 @@ public extension Ed25519 {
         _ signature: [UInt8],
         for message: [UInt8],
         with key: Ed25519VerifyingKey
-    ) -> Reader<Ed25519, Result<[UInt8], SignatureError>> {
-        Reader { $0.verify(signature, for: message, with: key) }
+    ) -> ReaderTResult<Ed25519, SignatureError, [UInt8]> {
+        ReaderTResult { $0.verify(signature, for: message, with: key) }
     }
 
     /// The public key, with the implementation read from the environment.
-    static func derivingVerifyingKey(for key: Ed25519SigningKey) -> Reader<Ed25519, Result<Ed25519VerifyingKey, SignatureError>> {
-        Reader { $0.verifyingKey(for: key) }
+    static func derivingVerifyingKey(for key: Ed25519SigningKey) -> ReaderTResult<Ed25519, SignatureError, Ed25519VerifyingKey> {
+        ReaderTResult { $0.verifyingKey(for: key) }
     }
 }

@@ -16,13 +16,13 @@ import Testing
 
     let naturals: [BigUInt] = {
         var rng = SplitMix64(seed: 7)
-        return Gen<SplitMix64, BigUInt>.bigUInt(bitCount: 300).array(ofCount: 12).run(&rng)
+        return Gen<SplitMix64, BigUInt>.bigUInt(bitCount: 300).array(ofCount: 12).runInPlace(&rng)
     }()
 
     let integers: [BigInt] = {
         var rng = SplitMix64(seed: 8)
         let bound = BigInt(BigUInt(1) << 300)
-        return Gen<SplitMix64, BigInt>.bigInt(in: -bound...bound).array(ofCount: 12).run(&rng)
+        return Gen<SplitMix64, BigInt>.bigInt(in: -bound...bound).array(ofCount: 12).runInPlace(&rng)
     }()
 
     @Test func identitiesAreZeroAndOne() {
@@ -115,10 +115,11 @@ private func triples<T>(_ values: [T]) -> [(T, T, T)] {
         var viaGen = SplitMix64(seed: 21)
         var direct = SplitMix64(seed: 21)
         let bound = BigInt(BigUInt(10).power(30))
+        let (closed, halfOpen) = (Gen<SplitMix64, BigInt>.bigInt(in: -bound...bound), Gen<SplitMix64, BigInt>.bigInt(in: -bound..<bound))
         for _ in 0..<50 {
-            #expect(Gen<SplitMix64, BigInt>.bigInt(in: -bound...bound).run(&viaGen) == BigInt.random(in: -bound...bound, using: &direct))
-            #expect(Gen<SplitMix64, BigInt>.bigInt(in: -bound..<bound).run(&viaGen) == BigInt.random(in: -bound..<bound, using: &direct))
-            #expect(Gen<SplitMix64, BigUInt>.bigUInt(in: 3..<99).run(&viaGen) == BigUInt.random(in: 3..<99, using: &direct))
+            #expect(closed.runInPlace(&viaGen) == BigInt.random(in: -bound...bound, using: &direct))
+            #expect(halfOpen.runInPlace(&viaGen) == BigInt.random(in: -bound..<bound, using: &direct))
+            #expect(Gen<SplitMix64, BigUInt>.bigUInt(in: 3..<99).runInPlace(&viaGen) == BigUInt.random(in: 3..<99, using: &direct))
         }
     }
 }

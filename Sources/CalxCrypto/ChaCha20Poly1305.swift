@@ -119,14 +119,16 @@ public struct ChaCha20Poly1305: Sendable {
     }
 
     /// Seals one frame of a stream with the next counter nonce. Each frame takes the counter
-    /// from the state and leaves it one higher, so frames never reuse a nonce; see
+    /// from the state and leaves it one higher, so frames never reuse a nonce. The frame forms
+    /// are `StatefulTResult`s: chain them with `flatMap` (or `>>-`) and the first failure stops
+    /// the chain, the count left just past the frame that failed; see
     /// ``sealFrames(_:key:authenticating:)`` for a whole sequence.
     public func sealFrame(
         _ plaintext: [UInt8],
         key: AEADKey,
         authenticating aad: [UInt8] = []
-    ) -> Stateful<UInt64, Result<[UInt8], AEADError>> {
-        AEADNonce.next.map { [self] in seal(plaintext, key: key, nonce: $0, authenticating: aad) }
+    ) -> StatefulTResult<UInt64, AEADError, [UInt8]> {
+        AEADNonce.next.map { [self] in seal(plaintext, key: key, nonce: $0, authenticating: aad) }.statefulT
     }
 
     /// Opens one frame of a stream with the next counter nonce; see ``sealFrame(_:key:authenticating:)``.
@@ -134,14 +136,14 @@ public struct ChaCha20Poly1305: Sendable {
         _ sealed: [UInt8],
         key: AEADKey,
         authenticating aad: [UInt8] = []
-    ) -> Stateful<UInt64, Result<[UInt8], AEADError>> {
-        AEADNonce.next.map { [self] in open(sealed, key: key, nonce: $0, authenticating: aad) }
+    ) -> StatefulTResult<UInt64, AEADError, [UInt8]> {
+        AEADNonce.next.map { [self] in open(sealed, key: key, nonce: $0, authenticating: aad) }.statefulT
     }
 
     /// Seals every chunk as a frame, counter nonces in order, threading the count:
     ///
     /// ```swift
-    /// let (sealed, nextCount) = aead.sealFrames(chunks, key: key).runStateful(0)
+    /// let (sealed, nextCount) = aead.sealFrames(chunks, key: key).run(0)
     /// ```
     ///
     /// Fails with the first frame's error; the count still moves past every frame attempted.
@@ -149,7 +151,7 @@ public struct ChaCha20Poly1305: Sendable {
         _ chunks: [[UInt8]],
         key: AEADKey,
         authenticating aad: [UInt8] = []
-    ) -> Stateful<UInt64, Result<[[UInt8]], AEADError>> {
+    ) -> StatefulTResult<UInt64, AEADError, [[UInt8]]> {
         frames(chunks) { [self] in sealFrame($0, key: key, authenticating: aad) }
     }
 
@@ -158,18 +160,16 @@ public struct ChaCha20Poly1305: Sendable {
         _ frames: [[UInt8]],
         key: AEADKey,
         authenticating aad: [UInt8] = []
-    ) -> Stateful<UInt64, Result<[[UInt8]], AEADError>> {
+    ) -> StatefulTResult<UInt64, AEADError, [[UInt8]]> {
         self.frames(frames) { [self] in openFrame($0, key: key, authenticating: aad) }
     }
 
     private func frames(
         _ inputs: [[UInt8]],
-        _ step: @escaping @Sendable ([UInt8]) -> Stateful<UInt64, Result<[UInt8], AEADError>>
-    ) -> Stateful<UInt64, Result<[[UInt8]], AEADError>> {
-        Stateful { count in
-            inputs.reduce(Result<[[UInt8]], AEADError>.success([])) { done, input in
-                done.flatMap { outputs in step(input).run(&count).map { outputs + [$0] } }
-            }
+        _ step: @escaping @Sendable ([UInt8]) -> StatefulTResult<UInt64, AEADError, [UInt8]>
+    ) -> StatefulTResult<UInt64, AEADError, [[UInt8]]> {
+        inputs.reduce(.pure([])) { done, input in
+            done.flatMap { outputs in step(input).map { outputs + [$0] } }
         }
     }
 }

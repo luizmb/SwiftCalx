@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+- Requires FP 4.0.0 (was 3.0.0). FP types appear in SwiftCalx's public API, so apps move to FP 4
+  with it, and FP's renames reach code that runs SwiftCalx's readers and generators:
+  `Reader.runReader` is `run`, `Stateful.runStateful(_:)` is `run(_:)` (returning
+  `(value:, state:)`), and running a `Gen` in place is `runInPlace(&generator)` (`eval(_:)` when
+  the generator isn't needed afterwards).
+- `CalxCrypto`'s environment and state forms are FP transformer stacks. They chain with
+  `flatMap` / `>>-` and stop at the first failure, and `run` still returns the same `Result`:
+  - `Ed25519.signing` / `verifying` / `derivingVerifyingKey` return
+    `ReaderTResult<Ed25519, SignatureError, …>` (were `Reader<Ed25519, Result<…, SignatureError>>`);
+  - `X25519.sharedSecret(with:)` returns `ReaderTResult<X25519PrivateKey, KeyAgreementError, [UInt8]>`;
+  - `KeyDerivation.deriving(_:)` returns `ReaderTResult<HKDFParameters, KeyDerivationError, [UInt8]>`;
+  - `ChaCha20Poly1305.sealFrame` / `openFrame` / `sealFrames` / `openFrames` return
+    `StatefulTResult<UInt64, AEADError, …>` (were `Stateful<UInt64, Result<…, AEADError>>`). A
+    chain of frames leaves the count just past the frame that failed.
+- `Residue.inverse(_:)` returns `ReaderTResult<MontgomeryContext, ModularError, Residue>` (was
+  `Reader<MontgomeryContext, Result<Residue, ModularError>>`); lift the infallible residue readers
+  into it with `liftOuter`.
+
+### Added
+- `BigInteger` codecs, FP `Codec`s that parse and print with one value:
+  `BigUInt.textCodec(radix:uppercase:)` / `BigInt.textCodec(radix:uppercase:)` (digits, an
+  optional `-`), `BigUInt.bigEndianCodec(byteCount:)` / `littleEndianCodec(byteCount:)` (fixed
+  width, zero-padded) and `BigUInt.bigEndianCodec` (the remaining bytes, bounded by `isolate` /
+  `lengthPrefixed(by:)`). Failures are `ParseError`s; round-trip laws tested. Locale-independent.
+
+### Changed
+- SRP's hash inputs (`k`, `x`, `u`, `K`, `M1`, `M2`) are written by FP classic printers, composed
+  with `product`, `combine` and `mconcat`, each into one buffer. `SRPConfiguration` builds them
+  once. Same bytes; one HomeKit exchange allocates about 800 times (was about 750), wall time
+  unchanged. The per-field allocations go away with luizmb/FP#146.
+
+## [1.2.0] - 2026-12-18
+
 ### Added
 - `IntegerNumber` target and the `ℤ` protocol (typealias `Integer`): the integer ring, beside
   `ℝ` but not conforming to it (integer division isn't closed; no NaN, epsilon, `eⁿ` or `√`).
@@ -140,7 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial public release: ODE solvers (Runge–Kutta), numerical derivatives, matrix arithmetic,
   real-number protocol (`ℝ`), and vector states, built on `FP`.
 
-[Unreleased]: https://github.com/luizmb/SwiftCalx/compare/v0.4.0...main
+[Unreleased]: https://github.com/luizmb/SwiftCalx/compare/v1.2.0...main
+[1.2.0]: https://github.com/luizmb/SwiftCalx/compare/v1.1.1...v1.2.0
 [0.4.0]: https://github.com/luizmb/SwiftCalx/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/luizmb/SwiftCalx/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/luizmb/SwiftCalx/releases/tag/v0.2.0

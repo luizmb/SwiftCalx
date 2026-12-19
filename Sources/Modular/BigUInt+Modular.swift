@@ -99,7 +99,7 @@ public extension BigUInt {
     ///
     /// ```swift
     /// var rng = SplitMix64(seed: 7)
-    /// n.isProbablePrime(rounds: 40).run(&rng)
+    /// n.isProbablePrime(rounds: 40).runInPlace(&rng)
     /// ```
     func isProbablePrime<R: RandomNumberGenerator & Sendable>(rounds: Int) -> Gen<R, Bool> {
         Gen<R, Bool> { rng in isProbablePrime(rounds: rounds, using: &rng) }

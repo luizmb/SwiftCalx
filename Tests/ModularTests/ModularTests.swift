@@ -69,7 +69,7 @@ func hex(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) -> B
         b4c13ad869224ef433714922f5409d764f1cd08a5ee0919620c28c298b7ef27ff0f3593fe712574107e0d426220268be
         """)
         #expect(context.power(RFC5054.generator, secret) == expected)
-        #expect(RFC5054.generator.modPow(secret).runReader(context) == expected)
+        #expect(RFC5054.generator.modPow(secret).run(context) == expected)
         #expect(RFC5054.generator.power(secret, modulo: RFC5054.modulus) == .success(expected))
     }
 
@@ -184,15 +184,13 @@ func hex(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) -> B
     @Test func readersComposeWithTheModulusInjectedOnce() throws {
         let context = try MontgomeryContext.make(modulus: 23).get()
         // (5³ · 5⁻¹) mod 23 = 5² = 2
-        let program = Residue.lift(5)
-            .flatMap { base in Residue.power(base, 3).flatMap { cube in Residue.inverse(base).map { (cube, $0) } } }
-            .flatMap { cube, inverse in
-                switch inverse {
-                case let .success(inverse): Residue.multiply(cube, inverse).flatMap(Residue.value)
-                case .failure: Reader { _ in 0 }
-                }
+        typealias Modular<A> = ReaderTResult<MontgomeryContext, ModularError, A>
+        let program = Modular.liftOuter(Residue.lift(5)).flatMap { base in
+            Modular.liftOuter(Residue.power(base, 3)).flatMap { cube in
+                Residue.inverse(base).flatMap { inverse in Modular.liftOuter(Residue.multiply(cube, inverse).flatMap(Residue.value)) }
             }
-        #expect(program.runReader(context) == 2)
+        }
+        #expect(program.run(context) == .success(2))
     }
 
     @Test func sumAndProductAreMonoids() throws {
@@ -201,8 +199,8 @@ func hex(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) -> B
         let values = (0..<6).map { _ in BigUInt.random(below: RFC5054.modulus, using: &generator) }
         let sums = values.map { Residue.Sum(Residue.lift($0)) }
         let products = values.map { Residue.Product(Residue.lift($0)) }
-        func run(_ sum: Residue.Sum) -> BigUInt { context.value(of: sum.reader.runReader(context)) }
-        func run(_ product: Residue.Product) -> BigUInt { context.value(of: product.reader.runReader(context)) }
+        func run(_ sum: Residue.Sum) -> BigUInt { context.value(of: sum.reader.run(context)) }
+        func run(_ product: Residue.Product) -> BigUInt { context.value(of: product.reader.run(context)) }
 
         #expect(run(.combine(.combine(sums[0], sums[1]), sums[2])) == run(.combine(sums[0], .combine(sums[1], sums[2]))))
         #expect(run(.combine(sums[0], .identity)) == run(sums[0]))
@@ -232,9 +230,9 @@ func hex(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) -> B
     @Test func primalityAsGen() {
         var generator = SplitMix64(seed: 35)
         let mersenne127 = (BigUInt(1) << 127) - 1
-        #expect(mersenne127.isProbablePrime(rounds: 20).run(&generator))
-        #expect(!(mersenne127 * 3).isProbablePrime(rounds: 20).run(&generator))
-        #expect(!BigUInt(561).isProbablePrime(rounds: 20).run(&generator))
+        #expect(mersenne127.isProbablePrime(rounds: 20).runInPlace(&generator))
+        #expect(!(mersenne127 * 3).isProbablePrime(rounds: 20).runInPlace(&generator))
+        #expect(!BigUInt(561).isProbablePrime(rounds: 20).runInPlace(&generator))
     }
 
     @Test func carmichaelNumbersAreComposite() {

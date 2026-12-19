@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import BigInteger
+import CoreFP
+import DataStructure
 import Modular
 
 /// Why an SRP step has no answer.
@@ -104,12 +106,15 @@ public struct SRPConfiguration: Sendable {
     public let encoding: SRPEncoding
     /// `H`.
     public let hash: Hash
+    /// The hash inputs this configuration fixes, built once here rather than on every exchange.
+    let transcripts: SRPTranscripts
 
     /// Bundles a configuration.
     public init(group: SRPGroup, encoding: SRPEncoding, hash: Hash) {
         self.group = group
         self.encoding = encoding
         self.hash = hash
+        transcripts = SRPTranscripts(group: group, encoding: encoding, hash: hash)
     }
 
     /// HomeKit / AirPlay 2 pair-setup: the 3072-bit group and Apple's encoding, with the SHA-512
@@ -126,27 +131,25 @@ public struct SRPConfiguration: Sendable {
 public enum SRP {
     /// `PAD(x)`: big-endian, left-padded with zero bytes to the modulus's length.
     public static func padded(_ value: BigUInt, in group: SRPGroup) -> [UInt8] {
-        let bytes = value.bigEndianBytes
-        return [UInt8](repeating: 0, count: Swift.max(group.byteCount - bytes.count, 0)) + bytes
+        Transcript.written(Transcript.padded(in: group), value)
     }
 
     /// `value` written at `width`.
     public static func encoded(_ value: BigUInt, _ width: SRPEncoding.Width, in group: SRPGroup) -> [UInt8] {
-        switch width {
-        case .minimal: value.bigEndianBytes
-        case .padded: padded(value, in: group)
-        }
+        Transcript.written(Transcript.number(width, in: group), value)
     }
 
     /// `k = H(N ‖ PAD(g))`.
     public static func multiplier(_ configuration: SRPConfiguration) -> BigUInt {
         let group = configuration.group
-        return hashed(group.modulus.bigEndianBytes + padded(group.generator, in: group), configuration.hash)
+        return hashed(Transcript.written(configuration.transcripts.multiplier, (group.modulus, group.generator)), configuration.hash)
     }
 
     /// `x = H(s ‖ H(I ‖ ":" ‖ P))`.
     public static func passwordKey(salt: [UInt8], username: [UInt8], password: [UInt8], _ hash: Hash) -> BigUInt {
-        hashed(salt + hash.digest(username + Array(":".utf8) + password), hash)
+        let identity = Transcript.bytes.product(.combine(Transcript.literal(":"), Transcript.bytes))
+        let transcript = Transcript.bytes.product(Transcript.bytes.contramap(hash.digest))
+        return hashed(Transcript.written(transcript, (salt, Transcript.written(identity, (username, password)))), hash)
     }
 
     /// `g^exponent mod N`: `A` from `a`, a verifier `v` from `x`.
@@ -160,8 +163,7 @@ public enum SRP {
         serverPublicKey: BigUInt,
         _ configuration: SRPConfiguration
     ) -> BigUInt {
-        let group = configuration.group
-        return hashed(padded(clientPublicKey, in: group) + padded(serverPublicKey, in: group), configuration.hash)
+        hashed(Transcript.written(configuration.transcripts.scrambler, (clientPublicKey, serverPublicKey)), configuration.hash)
     }
 
     /// The client's premaster secret `S = (B − k·gˣ)^(a + u·x) mod N`.
@@ -181,7 +183,7 @@ public enum SRP {
 
     /// `K = H(S)`, `S` written as the encoding says.
     public static func sessionKey(secret: BigUInt, _ configuration: SRPConfiguration) -> [UInt8] {
-        configuration.hash.digest(encoded(secret, configuration.encoding.sessionKeyInput, in: configuration.group))
+        configuration.hash.digest(Transcript.written(configuration.transcripts.sessionKeyInput, secret))
     }
 
     /// The client's proof `M1 = H(H(N) ⊕ H(g) ‖ H(I) ‖ s ‖ A ‖ B ‖ K)`.
@@ -193,16 +195,17 @@ public enum SRP {
         sessionKey: [UInt8],
         _ configuration: SRPConfiguration
     ) -> [UInt8] {
-        let group = configuration.group
-        let width = configuration.encoding.clientProofPublicKeys
-        let groupHash = zip(
-            configuration.hash.digest(group.modulus.bigEndianBytes),
-            configuration.hash.digest(group.generator.bigEndianBytes)
-        ).map { $0 ^ $1 }
-        return configuration.hash.digest(
-            groupHash + configuration.hash.digest(username) + salt
-                + encoded(clientPublicKey, width, in: group) + encoded(serverPublicKey, width, in: group) + sessionKey
+        let (group, hash) = (configuration.group, configuration.hash)
+        let groupHash = zip(hash.digest(group.modulus.bigEndianBytes), hash.digest(group.generator.bigEndianBytes)).map { $0 ^ $1 }
+        let fields = ClientProofFields(
+            groupHash: groupHash,
+            username: username,
+            salt: salt,
+            clientPublicKey: clientPublicKey,
+            serverPublicKey: serverPublicKey,
+            sessionKey: sessionKey
         )
+        return hash.digest(Transcript.written(configuration.transcripts.clientProof, fields))
     }
 
     /// The server's proof `M2 = H(A ‖ M1 ‖ K)`.
@@ -212,12 +215,102 @@ public enum SRP {
         sessionKey: [UInt8],
         _ configuration: SRPConfiguration
     ) -> [UInt8] {
-        let width = configuration.encoding.serverProofPublicKey
-        return configuration.hash.digest(encoded(clientPublicKey, width, in: configuration.group) + clientProof + sessionKey)
+        configuration.hash.digest(Transcript.written(configuration.transcripts.serverProof, (clientPublicKey, (clientProof, sessionKey))))
     }
 
     private static func hashed(_ bytes: [UInt8], _ hash: Hash) -> BigUInt {
         BigUInt(bigEndian: hash.digest(bytes))
+    }
+}
+
+/// `M1`'s fields, in transcript order.
+struct ClientProofFields: Sendable {
+    let groupHash: [UInt8]
+    let username: [UInt8]
+    let salt: [UInt8]
+    let clientPublicKey: BigUInt
+    let serverPublicKey: BigUInt
+    let sessionKey: [UInt8]
+}
+
+/// The printers for every hash input an ``SRPConfiguration`` fixes: its group decides the padding,
+/// its encoding which fields are padded, its hash `H(I)` in `M1`.
+struct SRPTranscripts: Sendable {
+    /// `PAD()`.
+    let padded: Transcript.Printer<BigUInt>
+    /// `N ‖ PAD(g)`, for `k`.
+    let multiplier: Transcript.Printer<(BigUInt, BigUInt)>
+    /// `PAD(A) ‖ PAD(B)`, for `u`.
+    let scrambler: Transcript.Printer<(BigUInt, BigUInt)>
+    /// `S`, for `K`.
+    let sessionKeyInput: Transcript.Printer<BigUInt>
+    /// `H(N) ⊕ H(g) ‖ H(I) ‖ s ‖ A ‖ B ‖ K`, for `M1`.
+    let clientProof: Transcript.Printer<ClientProofFields>
+    /// `A ‖ M1 ‖ K`, for `M2`.
+    let serverProof: Transcript.Printer<(BigUInt, ([UInt8], [UInt8]))>
+
+    init(group: SRPGroup, encoding: SRPEncoding, hash: Hash) {
+        let padded = Transcript.padded(in: group)
+        let proofKey = Transcript.number(encoding.clientProofPublicKeys, in: group)
+        self.padded = padded
+        multiplier = Transcript.minimal.product(padded)
+        scrambler = padded.product(padded)
+        sessionKeyInput = Transcript.number(encoding.sessionKeyInput, in: group)
+        clientProof = mconcat([
+            Transcript.bytes.contramap { (fields: ClientProofFields) in fields.groupHash },
+            Transcript.bytes.contramap { hash.digest($0.username) },
+            Transcript.bytes.contramap(\.salt),
+            proofKey.contramap(\.clientPublicKey),
+            proofKey.contramap(\.serverPublicKey),
+            Transcript.bytes.contramap(\.sessionKey)
+        ])
+        serverProof = Transcript.number(encoding.serverProofPublicKey, in: group).product(Transcript.bytes.product(Transcript.bytes))
+    }
+}
+
+/// SRP's hash inputs as FP classic printers: `ClassicPrinter<[UInt8], Never, A>`, seen as the
+/// `Convert` from a value to the in-place append that writes it (`printer.classic`). `product`
+/// prints a pair, each half with its own printer; `combine` (`<>`) and `mconcat` print one value with
+/// several printers in turn; `contramap` picks what to print. A transcript is written into one
+/// buffer, once, where `+` built a new array per field. Each print still allocates one small
+/// closure context per field and per join (about 50 per exchange); FP#146 tracks removing that.
+enum Transcript {
+    /// Writes an `A` into a byte transcript; never fails.
+    typealias Printer<A> = Convert<A, EndoMut<[UInt8]>, Never>
+
+    /// The bytes as they are.
+    static let bytes = Printer<[UInt8]> { bytes in .success(EndoMut { $0.append(contentsOf: bytes) }) }
+
+    /// A number with its leading zero bytes dropped.
+    static let minimal: Printer<BigUInt> = bytes.contramap(get(\.bigEndianBytes))
+
+    /// `PAD()`: the zero bytes that bring a number up to the modulus's length, then the number.
+    static func padded(in group: SRPGroup) -> Printer<BigUInt> {
+        Printer.combine(zeros(upTo: group.byteCount), bytes).contramap(get(\.bigEndianBytes))
+    }
+
+    /// A number at `width`.
+    static func number(_ width: SRPEncoding.Width, in group: SRPGroup) -> Printer<BigUInt> {
+        switch width {
+        case .minimal: minimal
+        case .padded: padded(in: group)
+        }
+    }
+
+    /// Fixed text, whatever the value.
+    static func literal<A>(_ text: String) -> Printer<A> {
+        Printer { _ in .success(EndoMut { $0.append(contentsOf: text.utf8) }) }
+    }
+
+    /// The zero bytes that would bring the printed bytes up to `count`: nothing when they're
+    /// already that long or longer.
+    static func zeros(upTo count: Int) -> Printer<[UInt8]> {
+        Printer { bytes in .success(EndoMut { $0.append(contentsOf: repeatElement(0, count: Swift.max(count - bytes.count, 0))) }) }
+    }
+
+    /// Runs a printer into a fresh transcript.
+    static func written<A: Sendable>(_ printer: Printer<A>, _ value: A) -> [UInt8] {
+        ClassicPrinter<[UInt8], Never, A>(printer).run(value, appendingTo: []).output
     }
 }
 

@@ -48,7 +48,7 @@
 
         @Test func framesUseConsecutiveCounterNonces() {
             let chunks: [[UInt8]] = [[1], [2, 2], [3, 3, 3]]
-            let (sealedFrames, next) = aead.sealFrames(chunks, key: key).runStateful(5)
+            let (sealedFrames, next) = aead.sealFrames(chunks, key: key).run(5)
             #expect(next == 8)
             let expected = chunks.enumerated().map { offset, chunk in
                 (try? aead.seal(chunk, key: key, nonce: .counter(UInt64(5 + offset))).get()) ?? []
@@ -88,7 +88,7 @@
         @Test func readerFormReadsItsParameters() {
             guard #available(macOS 11.0, iOS 14.0, tvOS 14.0, watchOS 7.0, *) else { return }
             let homeKit = HKDFParameters(salt: "Pair-Setup-Encrypt-Salt", info: "Pair-Setup-Encrypt-Info", outputByteCount: 32)
-            let derived = KeyDerivation.hkdfSHA512.deriving([1, 2, 3]).runReader(homeKit)
+            let derived = KeyDerivation.hkdfSHA512.deriving([1, 2, 3]).run(homeKit)
             #expect(derived == KeyDerivation.hkdfSHA512.derive([1, 2, 3], parameters: homeKit))
             #expect(derived.map(\.count) == .success(32))
         }
@@ -109,7 +109,7 @@
         @Test func publicKeyFromSeed() throws {
             let key = try unwrap(Ed25519SigningKey.make(seed: seed))
             #expect(ed25519.verifyingKey(for: key) == .success(Ed25519VerifyingKey(bytes: publicKey)))
-            #expect(Ed25519.derivingVerifyingKey(for: key).runReader(ed25519) == .success(Ed25519VerifyingKey(bytes: publicKey)))
+            #expect(Ed25519.derivingVerifyingKey(for: key).run(ed25519) == .success(Ed25519VerifyingKey(bytes: publicKey)))
         }
 
         @Test func rfcSignatureVerifies() throws {
@@ -124,9 +124,9 @@
             let key = try unwrap(Ed25519SigningKey.make(seed: seed))
             let verifyingKey = try unwrap(ed25519.verifyingKey(for: key))
             let message = Array("accessory".utf8)
-            let signed = try unwrap(Ed25519.signing(message, with: key).runReader(ed25519))
+            let signed = try unwrap(Ed25519.signing(message, with: key).run(ed25519))
             #expect(signed.count == 64)
-            #expect(Ed25519.verifying(signed, for: message, with: verifyingKey).runReader(ed25519) == .success(message))
+            #expect(Ed25519.verifying(signed, for: message, with: verifyingKey).run(ed25519) == .success(message))
         }
 
         /// Off Apple platforms swift-crypto uses BoringSSL, whose signatures are RFC 8032's
@@ -159,7 +159,7 @@
             #expect(x25519.publicKey(for: aliceKey) == .success(alicePublic))
             #expect(x25519.publicKey(for: bobKey) == .success(bobPublic))
             #expect(x25519.sharedSecret(aliceKey, peerPublicKey: bobPublic) == .success(shared))
-            #expect(x25519.sharedSecret(with: alicePublic).runReader(bobKey) == .success(shared))
+            #expect(x25519.sharedSecret(with: alicePublic).run(bobKey) == .success(shared))
         }
 
         @Test func badKeys() throws {

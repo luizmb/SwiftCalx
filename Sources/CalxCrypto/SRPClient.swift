@@ -74,7 +74,7 @@ public struct SRPClient: Sendable {
         )
         let serverProof = SRP.serverProof(clientPublicKey: publicKey, clientProof: proof, sessionKey: sessionKey, configuration)
         return SRPClientProof(
-            publicKey: SRP.padded(publicKey, in: configuration.group),
+            publicKey: Transcript.written(configuration.transcripts.padded, publicKey),
             proof: proof,
             expectedServerProof: serverProof,
             sessionKey: sessionKey

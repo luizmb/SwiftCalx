@@ -923,6 +923,34 @@ n.bigEndianBytes(width: 4)                    // .success([0, 0, 1, 0]): SRP's P
 n.bigEndianBytes(width: 1)                    // .failure(.doesNotFit(required: 2, available: 1))
 ```
 
+**Codecs**: each of those encodings is also an FP `Codec`, one value that both parses and prints, so a format that carries big integers is put together from pieces instead of written twice (slicing on the way in, concatenation on the way out):
+
+```swift
+import BigInteger
+import DataStructure
+
+BigUInt.textCodec(radix: 16).parse("ff,1")           // (.success(255), rest: ",1"): the longest run of digits
+BigInt.textCodec().print(-42)                        // .success("-42")
+BigUInt.bigEndianCodec(byteCount: 384).print(n)      // .success(n padded to 384 bytes), SRP's PAD() as a codec
+BigUInt.littleEndianCodec(byteCount: 32)             // fixed-width little-endian
+
+typealias Text<A: Sendable> = StringCodec<A, ParseError<String.Index>>
+let list = BigUInt.textCodec().sepBy(Text<Void>.literal(","))
+list.parseAll("1,22,333")                            // .success([1, 22, 333])
+list.print([1, 22, 333])                             // .success("1,22,333")
+
+let tlvValue = BigUInt.bigEndianCodec.lengthPrefixed(by: length)   // minimal bytes behind any length codec
+```
+
+| Codec | Parses | Prints |
+|---|---|---|
+| `BigUInt.textCodec(radix:uppercase:)` | the longest run of digits in `radix` (2…36), either case; fails on none | `string(radix:uppercase:)` |
+| `BigInt.textCodec(radix:uppercase:)` | an optional `-`, then the digits (`-0` reads as 0) | `string(radix:uppercase:)` |
+| `BigUInt.bigEndianCodec(byteCount:)` / `littleEndianCodec(byteCount:)` | exactly `byteCount` bytes | zero-padded to `byteCount`; fails on a value that doesn't fit |
+| `BigUInt.bigEndianCodec` | every remaining byte: bound it with `isolate(_:)` or `lengthPrefixed(by:)` | the minimal `bigEndianBytes` |
+
+Failures are FP `ParseError`s with a position and what was expected (`"base-10 digits"`, `"384-byte big-endian integer"`), and every codec satisfies FP's print-then-parse round-trip law, checked in the tests with `printParseViolation(forAll:using:)` over the `Gen`s below.
+
 **Random** values never come from nowhere: they're FP `Gen`s, descriptions that draw only from the generator you run them with. Seed FP's `SplitMix64` for reproducible tests; hand a `SystemRandomNumberGenerator` in at the edge of your program for secrets:
 
 ```swift
@@ -931,8 +959,7 @@ import DataStructure
 typealias G<Value> = Gen<SplitMix64, Value>
 let pair = G<BigUInt>.bigUInt(bitCount: 256).flatMap { a in G<BigUInt>.bigUInt(below: p).map { b in (a, b) } }
 
-var rng = SplitMix64(seed: 42)               // same seed, same values, on every platform
-pair.run(&rng)                               // (a, b), the same pair every time
+pair.eval(SplitMix64(seed: 42))              // (a, b): same seed, same pair, on every platform
 ```
 
 `Gen.bigInt(in:)` is `Gen.int(in:)` for big integers, over a closed or half-open range; `Gen.bigUInt(in:)` takes either too. Each `Gen` is the matching `BigUInt.random(bitCount:using:)`, `random(below:using:)` or `BigUInt` / `BigInt` `random(in:using:)` as a value; those take the generator `inout` when that reads better. An empty half-open range gives its lower bound where `Int.random(in:)` would trap.
@@ -957,26 +984,36 @@ The modulus is an **environment**, never a global: every operation on `Residue` 
 
 ```swift
 let publicKey = g.modPow(secret)             // Reader<MontgomeryContext, BigUInt>
-publicKey.runReader(context)
+publicKey.run(context)
 
 let shared = Residue.lift(g)
     .flatMap { Residue.power($0, secret) }
     .flatMap(Residue.value)
-shared.runReader(context)
+shared.run(context)
 ```
 
 Addition and multiplication mod N are monoids, but their identities depend on N, which a `static var identity` can't be given. So `Residue.Sum` and `Residue.Product` are monoids of readers: fold with `mconcat`, then run once.
 
+`Residue.inverse(_:)` can fail (only residues coprime to N have one), so it's a `ReaderTResult<MontgomeryContext, ModularError, Residue>`: the modulus still comes once at the end, and the chain stops at the first residue without an inverse. Lift the infallible readers in with `liftOuter`:
+
+```swift
+typealias Mod<A> = ReaderTResult<MontgomeryContext, ModularError, A>
+let ratio = Mod.liftOuter(Residue.lift(a)).flatMap { a in
+    Residue.inverse(b).flatMap { bInverse in Mod.liftOuter(Residue.multiply(a, bInverse).flatMap(Residue.value)) }
+}
+ratio.run(context)                           // .success(a · b⁻¹ mod N), or .failure(.notInvertible)
+```
+
 ```swift
 let product = mconcat(values.map { Residue.Product(Residue.lift($0)) })
-context.value(of: product.reader.runReader(context))   // (v₁ · v₂ · … · vₖ) mod N
+context.value(of: product.reader.run(context))   // (v₁ · v₂ · … · vₖ) mod N
 ```
 
 **Primality**: Miller–Rabin, after trial division by the primes below 200. Pass the witnesses, or let a `Gen` draw them:
 
 ```swift
 BigUInt(561).isProbablePrime(witnesses: BigUInt.firstTwelvePrimes)   // false (Carmichael)
-n.isProbablePrime(rounds: 40).run(&rng)                               // composite passes with p ≤ 4⁻⁴⁰
+n.isProbablePrime(rounds: 40).runInPlace(&rng)                        // composite passes with p ≤ 4⁻⁴⁰
 ```
 
 **How fast?** Medians on an x86_64 Mac, release build: a 3072-bit `modPow` with a full 3072-bit exponent takes 18 ms, with a 256-bit exponent 1.6 ms, and allocates 9 times either way (the products write into one reused workspace); a 3072 × 3072-bit multiplication 5 µs; reducing a 6144-bit product mod a 3072-bit modulus 12 µs; a 3072-bit inverse 1.3 ms with 3 allocations (odd moduli use the binary extended Euclidean algorithm, in place). Measure on your own hardware from `BenchmarkSuite/` with `swift package --disable-sandbox benchmark --target BigIntegerBenchmarks`.
@@ -1043,17 +1080,19 @@ The formulas themselves (`SRP.multiplier`, `passwordKey`, `scrambler`, `clientSe
 
 The tests pin both variants on cases where they differ (a leading zero in `A`, then in `S`), against an independent Python implementation.
 
-**How fast?** One full client exchange (build A, answer salt and B, check M2) takes 12 ms in release on an x86_64 Mac, with about 750 allocations: three modular exponentiations with 256-, 512- and about 1024-bit exponents. `swift package --disable-sandbox benchmark --target CalxCryptoBenchmarks` in `BenchmarkSuite/`.
+Under the hood each hash input is an FP classic printer (`ClassicPrinter<[UInt8], Never, A>`, a `Convert` from a value to the in-place append that writes it): `PAD()` is the zero bytes that bring a number up to the modulus's length combined with the number itself, `u`'s input is `padded.product(padded)` printing the pair `(A, B)`, and `M1` is `mconcat` of six field printers. The width each encoding picks is a printer, so a variant is just a different choice of field printers, and a transcript is written into one buffer instead of one new array per `+`.
+
+**How fast?** One full client exchange (build A, answer salt and B, check M2) takes 12 ms in release on an x86_64 Mac, with about 800 allocations: three modular exponentiations with 256-, 512- and about 1024-bit exponents. `swift package --disable-sandbox benchmark --target CalxCryptoBenchmarks` in `BenchmarkSuite/`.
 
 ### The other witnesses
 
 | Witness | Operations (all return `Result` with a specific error, except `Hash` and `isValid`) |
 |---|---|
 | `Hash` (SHA-512, SHA-384, SHA-256, SHA-1) | `digest(_:)`, `digest(chunks:)` (a fold, never holding the whole stream), `byteCount` |
-| `KeyDerivation` (HKDF, RFC 5869) | `derive(_:parameters:)`; `deriving(_:)` as a `Reader<HKDFParameters, …>`. The output length is checked before the implementation runs. |
-| `ChaCha20Poly1305` (RFC 8439) | `seal` / `open` over `ciphertext ‖ tag`; `sealing` / `opening` as Kleisli arrows; `sealFrames` / `openFrames` threading a counter nonce as `Stateful<UInt64, …>` |
-| `Ed25519` (RFC 8032) | `sign`, `verify` (the message back, for pipelines), `isValid`, `verifyingKey(for:)`; `Ed25519.signing` / `verifying` / `derivingVerifyingKey` as `Reader<Ed25519, …>` |
-| `X25519` (RFC 7748) | `publicKey(for:)`, `sharedSecret(_:peerPublicKey:)`; `sharedSecret(with:)` as a `Reader<X25519PrivateKey, …>` |
+| `KeyDerivation` (HKDF, RFC 5869) | `derive(_:parameters:)`; `deriving(_:)` as a `ReaderTResult<HKDFParameters, KeyDerivationError, [UInt8]>`. The output length is checked before the implementation runs. |
+| `ChaCha20Poly1305` (RFC 8439) | `seal` / `open` over `ciphertext ‖ tag`; `sealing` / `opening` as Kleisli arrows; `sealFrame` / `openFrame` / `sealFrames` / `openFrames` threading a counter nonce as `StatefulTResult<UInt64, AEADError, …>` |
+| `Ed25519` (RFC 8032) | `sign`, `verify` (the message back, for pipelines), `isValid`, `verifyingKey(for:)`; `Ed25519.signing` / `verifying` / `derivingVerifyingKey` as `ReaderTResult<Ed25519, SignatureError, …>` |
+| `X25519` (RFC 7748) | `publicKey(for:)`, `sharedSecret(_:peerPublicKey:)`; `sharedSecret(with:)` as a `ReaderTResult<X25519PrivateKey, KeyAgreementError, [UInt8]>` |
 
 Keys and nonces are plain values in the contract, checked once by their `make` (`AEADKey.make`, `Ed25519SigningKey.make(seed:)`, `X25519PrivateKey.make`), and never generated inside the library. The nonce builders are pure: `AEADNonce.counter(n)` (4 zero bytes + 64-bit little-endian), `.label("PS-Msg05")` (zero-padded ASCII), `.next` (a `Stateful<UInt64, AEADNonce>`). Arrows compose with `>=>`:
 
@@ -1062,13 +1101,25 @@ let aead = world.aead
 let roundTrip = aead.sealing(key: key, nonce: .counter(0)) >=> aead.opening(key: key, nonce: .counter(0))
 roundTrip(message)   // .success(message)
 
-let (frames, nextCount) = aead.sealFrames(chunks, key: key).runStateful(0)
+let (frames, nextCount) = aead.sealFrames(chunks, key: key).run(0)   // (Result<[[UInt8]], AEADError>, UInt64)
 
-let proof = Ed25519.signing(message, with: signingKey)  // Reader<Ed25519, Result<[UInt8], SignatureError>>
-proof.runReader(world.ed25519)
+let proof = Ed25519.signing(message, with: signingKey)  // ReaderTResult<Ed25519, SignatureError, [UInt8]>
+proof.run(world.ed25519)                                // Result<[UInt8], SignatureError>
 ```
 
-`CalxCryptoError` gathers the per-area errors (`.aead`, `.keyDerivation`, `.signature`, `.keyAgreement`, `.srp`) for pipelines that cross areas: `mapError` each arrow into it, then `>=>`.
+The environment and state forms are FP transformer stacks (`ReaderTResult`, `StatefulTResult`), so they chain with `flatMap` / `>>-` and stop at the first failure without unwrapping a `Result` by hand. A `StatefulTResult` chain of frames leaves the count just past the frame that failed:
+
+```swift
+let signAndCheck = Ed25519.derivingVerifyingKey(for: key).flatMap { verifyingKey in
+    Ed25519.signing(message, with: key).flatMap { Ed25519.verifying($0, for: message, with: verifyingKey) }
+}
+signAndCheck.run(world.ed25519)                         // .success(message)
+
+let header = aead.openFrame(first, key: key).flatMap { h in aead.openFrame(second, key: key).map { (h, $0) } }
+header.run(count)                                       // (value: Result<…>, state: count + 2, or + 1 if the first failed)
+```
+
+`CalxCryptoError` gathers the per-area errors (`.aead`, `.keyDerivation`, `.signature`, `.keyAgreement`, `.srp`) for pipelines that cross areas: `mapError` each arrow or stack into it, then `>=>` / `flatMap`.
 
 **Platforms.** The contract has no platform requirements beyond SwiftCalx's. The live witnesses run wherever swift-crypto does (CryptoKit on Apple platforms, BoringSSL elsewhere); `KeyDerivation.hkdfSHA512` and friends need macOS 11, iOS 14, tvOS 14 or watchOS 7 on Apple platforms. Ed25519 signatures from the live witness are randomized on Apple platforms: verify them, don't compare them byte for byte.
 

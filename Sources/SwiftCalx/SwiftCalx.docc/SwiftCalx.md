@@ -15,7 +15,7 @@ The name comes from Latin *calx*, a small stone used for reckoning — the root 
 | `RungeKutta` | ODE solvers (RK4, RK45) with trajectory generation |
 | `RealNumber` | The `ℝ` real-number protocol and conformances (`Double`, `Float`, `Float80`) |
 | `IntegerNumber` | The `ℤ` integer-ring protocol: checked and Euclidean division, gcd, Bézout coefficients |
-| `BigInteger` | Arbitrary-precision `BigUInt` and `BigInt`: bytes, radix strings, `Codable` |
+| `BigInteger` | Arbitrary-precision `BigUInt` and `BigInt`: bytes, radix strings, `Codable`, FP codecs (parse and print) |
 | `Modular` | Arithmetic mod N: Montgomery residues, `modPow`, inverses, Miller–Rabin, the modulus as a `Reader` |
 | `SwiftCalx` | Umbrella — re-exports everything |
 
