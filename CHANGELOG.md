@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+- Requires FP 4.0.0 (was 3.0.0). FP types appear in SwiftCalx's public API, so apps move to FP 4
+  with it, and FP's renames reach code that runs SwiftCalx's readers and generators:
+  `Reader.runReader` is `run`, `Stateful.runStateful(_:)` is `run(_:)` (returning
+  `(value:, state:)`), and running a `Gen` in place is `runInPlace(&generator)` (`eval(_:)` when
+  the generator isn't needed afterwards).
+- `CalxCrypto`'s environment and state forms are FP transformer stacks. They chain with
+  `flatMap` / `>>-` and stop at the first failure, and `run` still returns the same `Result`:
+  - `Ed25519.signing` / `verifying` / `derivingVerifyingKey` return
+    `ReaderTResult<Ed25519, SignatureError, …>` (were `Reader<Ed25519, Result<…, SignatureError>>`);
+  - `X25519.sharedSecret(with:)` returns `ReaderTResult<X25519PrivateKey, KeyAgreementError, [UInt8]>`;
+  - `KeyDerivation.deriving(_:)` returns `ReaderTResult<HKDFParameters, KeyDerivationError, [UInt8]>`;
+  - `ChaCha20Poly1305.sealFrame` / `openFrame` / `sealFrames` / `openFrames` return
+    `StatefulTResult<UInt64, AEADError, …>` (were `Stateful<UInt64, Result<…, AEADError>>`). A
+    chain of frames leaves the count just past the frame that failed.
+- `Residue.inverse(_:)` returns `ReaderTResult<MontgomeryContext, ModularError, Residue>` (was
+  `Reader<MontgomeryContext, Result<Residue, ModularError>>`); lift the infallible residue readers
+  into it with `liftOuter`.
+
+### Added
+- `BigInteger` codecs, FP `Codec`s that parse and print with one value:
+  `BigUInt.textCodec(radix:uppercase:)` / `BigInt.textCodec(radix:uppercase:)` (digits, an
+  optional `-`), `BigUInt.bigEndianCodec(byteCount:)` / `littleEndianCodec(byteCount:)` (fixed
+  width, zero-padded) and `BigUInt.bigEndianCodec` (the remaining bytes, bounded by `isolate` /
+  `lengthPrefixed(by:)`). Failures are `ParseError`s; round-trip laws tested. Locale-independent.
+
+### Changed
+- SRP's hash inputs (`k`, `x`, `u`, `K`, `M1`, `M2`) are written by FP classic printers, composed
+  with `product`, `combine` and `mconcat`, each into one buffer. `SRPConfiguration` builds them
+  once. Same bytes; one HomeKit exchange allocates about 800 times (was about 750), wall time
+  unchanged. The per-field allocations go away with luizmb/FP#146.
+
+## [1.2.0] - 2026-12-18
+
 ### Added
 - `IntegerNumber` target and the `ℤ` protocol (typealias `Integer`): the integer ring, beside
   `ℝ` but not conforming to it (integer division isn't closed; no NaN, epsilon, `eⁿ` or `√`).
@@ -22,15 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bigInt(in:)`, over closed or half-open ranges) or the matching `random(…, using:)`. FP's numeric
   monoids under `Int`'s spelling: `BigUInt.Monoids` / `BigInt.Monoids` (`Sum`, `Product`; `BigUInt`
   is `HasMin` with `min == 0`, so it also has `Max`). Nothing traps: `BigUInt` subtraction below zero gives `0` (`subtractingChecked(_:)`
-  returns a `Result`), and `x / 0 == 0`, `x % 0 == x`. FP codecs that parse and print with one
-  value: `BigUInt.textCodec(radix:uppercase:)` / `BigInt.textCodec(radix:uppercase:)` (digits,
-  optional `-`), `BigUInt.bigEndianCodec(byteCount:)` / `littleEndianCodec(byteCount:)` (fixed
-  width, zero-padded) and `BigUInt.bigEndianCodec` (the remaining bytes, for `isolate` /
-  `lengthPrefixed(by:)`), round-trip laws tested.
+  returns a `Result`), and `x / 0 == 0`, `x % 0 == x`.
 - `Modular` product: `MontgomeryContext` (one per odd modulus; `.evenModulus` / `.zeroModulus`
   otherwise), `Residue` with `add`, `subtract`, `negate`, `multiply`, sliding-window `power` and
-  `inverse`, each also a `Reader<MontgomeryContext, …>` so the modulus is injected once
-  (`Residue.inverse` a `ReaderTResult<MontgomeryContext, ModularError, Residue>`, since it can fail);
+  `inverse`, each also a `Reader<MontgomeryContext, …>` so the modulus is injected once;
   `Residue.Sum` / `Residue.Product` monoids over those readers; `BigUInt.modPow(_:)`,
   `power(_:modulo:)` (any non-zero modulus), `inverse(modulo:)` (binary extended Euclid in place
   for odd moduli: 1.3 ms and 3 allocations at 3072 bits) and Miller–Rabin
@@ -39,17 +68,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `SwiftCalx` umbrella re-exports `IntegerNumber`, `BigInteger` and `Modular`.
 - `CalxCrypto` product: SRP-6a, and a contract for the cryptography pairing needs, with no
   cryptography library. Every primitive is a protocol witness (a struct of its operations), injected
-  like a location service: `Hash` (digest, fold over chunks), `KeyDerivation` (HKDF; a
-  `ReaderTResult` over `HKDFParameters`), `ChaCha20Poly1305` (seal/open, Kleisli
-  `sealing`/`opening`, `sealFrame`/`openFrame`/`sealFrames`/`openFrames` as `StatefulTResult`s over
-  a counter), `Ed25519` (`ReaderTResult<Ed25519, SignatureError, …>` forms) and `X25519`
-  (`sharedSecret(with:)` a `ReaderTResult` over the private key), plus pure keys, nonces (`AEADNonce.counter`, `label`, `next`), specific errors and
+  like a location service: `Hash` (digest, fold over chunks), `KeyDerivation` (HKDF; `Reader` over
+  `HKDFParameters`), `ChaCha20Poly1305` (seal/open, Kleisli `sealing`/`opening`,
+  `sealFrames`/`openFrames` over a `Stateful` counter), `Ed25519` (`Reader<Ed25519, …>` forms) and
+  `X25519`, plus pure keys, nonces (`AEADNonce.counter`, `label`, `next`), specific errors and
   `CalxCryptoError` to join them. Not re-exported by the umbrella.
   - SRP-6a client (`SRPClient` → `SRPClientProof` → `SRPSession`), pure: the private value is
     injected, each step returns `Result<…, SRPError>`, and the RFC 5054 aborts (`B ≡ 0`, `u = 0`)
-    and the `M2` check are cases. The hash inputs (`k`, `x`, `u`, `K`, `M1`, `M2`) are written by FP
-    classic printers composed with `product`, `combine` and `mconcat`, into one buffer each.
-    Group, `Hash` and `SRPEncoding` are parameters;
+    and the `M2` check are cases. Group, `Hash` and `SRPEncoding` are parameters;
     `.homeKit(sha512:)` is the 3072-bit group with Apple's ADK encoding, `.padded` the fast-srp-hap
     one. The formulas are public in `SRP`. Tested against RFC 5054 Appendix B (SHA-1), the HomeKit
     specification's SHA-512 vectors, both encodings where they differ, and a test-only server. One
@@ -60,12 +86,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `insecureSHA1`, `KeyDerivation.hkdfSHA512` / `hkdfSHA256` (macOS 11+ on Apple platforms),
   `ChaCha20Poly1305()`, `Ed25519()` (randomized by CryptoKit on Apple platforms, deterministic
   elsewhere) and `X25519()`.
-
-### Changed
-- Requires FP 4.0.0 (was 3.0.0). FP's own renames reach code that runs SwiftCalx's readers and
-  generators: `Reader.runReader` is `run`, `Stateful.runStateful(_:)` is `run(_:)` (returning
-  `(value:, state:)`), and running a `Gen` in place on a generator is `runInPlace(&generator)`
-  (`eval(_:)` when the generator isn't needed afterwards).
 
 ### Fixed
 - A stopped RK45 integration kept what it had computed only to throw it away. `RungeKutta45.Failure`
@@ -154,7 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial public release: ODE solvers (Runge–Kutta), numerical derivatives, matrix arithmetic,
   real-number protocol (`ℝ`), and vector states, built on `FP`.
 
-[Unreleased]: https://github.com/luizmb/SwiftCalx/compare/v0.4.0...main
+[Unreleased]: https://github.com/luizmb/SwiftCalx/compare/v1.2.0...main
+[1.2.0]: https://github.com/luizmb/SwiftCalx/compare/v1.1.1...v1.2.0
 [0.4.0]: https://github.com/luizmb/SwiftCalx/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/luizmb/SwiftCalx/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/luizmb/SwiftCalx/releases/tag/v0.2.0
