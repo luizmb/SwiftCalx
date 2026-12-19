@@ -106,12 +106,15 @@ public struct SRPConfiguration: Sendable {
     public let encoding: SRPEncoding
     /// `H`.
     public let hash: Hash
+    /// The hash inputs this configuration fixes, built once here rather than on every exchange.
+    let transcripts: SRPTranscripts
 
     /// Bundles a configuration.
     public init(group: SRPGroup, encoding: SRPEncoding, hash: Hash) {
         self.group = group
         self.encoding = encoding
         self.hash = hash
+        transcripts = SRPTranscripts(group: group, encoding: encoding, hash: hash)
     }
 
     /// HomeKit / AirPlay 2 pair-setup: the 3072-bit group and Apple's encoding, with the SHA-512
@@ -139,8 +142,7 @@ public enum SRP {
     /// `k = H(N ‖ PAD(g))`.
     public static func multiplier(_ configuration: SRPConfiguration) -> BigUInt {
         let group = configuration.group
-        let transcript = Transcript.minimal.product(Transcript.padded(in: group))
-        return hashed(Transcript.written(transcript, (group.modulus, group.generator)), configuration.hash)
+        return hashed(Transcript.written(configuration.transcripts.multiplier, (group.modulus, group.generator)), configuration.hash)
     }
 
     /// `x = H(s ‖ H(I ‖ ":" ‖ P))`.
@@ -161,8 +163,7 @@ public enum SRP {
         serverPublicKey: BigUInt,
         _ configuration: SRPConfiguration
     ) -> BigUInt {
-        let padded = Transcript.padded(in: configuration.group)
-        return hashed(Transcript.written(padded.product(padded), (clientPublicKey, serverPublicKey)), configuration.hash)
+        hashed(Transcript.written(configuration.transcripts.scrambler, (clientPublicKey, serverPublicKey)), configuration.hash)
     }
 
     /// The client's premaster secret `S = (B − k·gˣ)^(a + u·x) mod N`.
@@ -182,7 +183,7 @@ public enum SRP {
 
     /// `K = H(S)`, `S` written as the encoding says.
     public static func sessionKey(secret: BigUInt, _ configuration: SRPConfiguration) -> [UInt8] {
-        configuration.hash.digest(encoded(secret, configuration.encoding.sessionKeyInput, in: configuration.group))
+        configuration.hash.digest(Transcript.written(configuration.transcripts.sessionKeyInput, secret))
     }
 
     /// The client's proof `M1 = H(H(N) ⊕ H(g) ‖ H(I) ‖ s ‖ A ‖ B ‖ K)`.
@@ -196,15 +197,6 @@ public enum SRP {
     ) -> [UInt8] {
         let (group, hash) = (configuration.group, configuration.hash)
         let groupHash = zip(hash.digest(group.modulus.bigEndianBytes), hash.digest(group.generator.bigEndianBytes)).map { $0 ^ $1 }
-        let publicKey = Transcript.number(configuration.encoding.clientProofPublicKeys, in: group)
-        let transcript = mconcat([
-            Transcript.bytes.contramap { (fields: ClientProofFields) in fields.groupHash },
-            Transcript.bytes.contramap { hash.digest($0.username) },
-            Transcript.bytes.contramap(\.salt),
-            publicKey.contramap(\.clientPublicKey),
-            publicKey.contramap(\.serverPublicKey),
-            Transcript.bytes.contramap(\.sessionKey)
-        ])
         let fields = ClientProofFields(
             groupHash: groupHash,
             username: username,
@@ -213,7 +205,7 @@ public enum SRP {
             serverPublicKey: serverPublicKey,
             sessionKey: sessionKey
         )
-        return hash.digest(Transcript.written(transcript, fields))
+        return hash.digest(Transcript.written(configuration.transcripts.clientProof, fields))
     }
 
     /// The server's proof `M2 = H(A ‖ M1 ‖ K)`.
@@ -223,23 +215,56 @@ public enum SRP {
         sessionKey: [UInt8],
         _ configuration: SRPConfiguration
     ) -> [UInt8] {
-        let transcript = Transcript.number(configuration.encoding.serverProofPublicKey, in: configuration.group)
-            .product(Transcript.bytes.product(Transcript.bytes))
-        return configuration.hash.digest(Transcript.written(transcript, (clientPublicKey, (clientProof, sessionKey))))
+        configuration.hash.digest(Transcript.written(configuration.transcripts.serverProof, (clientPublicKey, (clientProof, sessionKey))))
     }
 
     private static func hashed(_ bytes: [UInt8], _ hash: Hash) -> BigUInt {
         BigUInt(bigEndian: hash.digest(bytes))
     }
+}
 
-    /// `M1`'s fields, in transcript order.
-    private struct ClientProofFields: Sendable {
-        let groupHash: [UInt8]
-        let username: [UInt8]
-        let salt: [UInt8]
-        let clientPublicKey: BigUInt
-        let serverPublicKey: BigUInt
-        let sessionKey: [UInt8]
+/// `M1`'s fields, in transcript order.
+struct ClientProofFields: Sendable {
+    let groupHash: [UInt8]
+    let username: [UInt8]
+    let salt: [UInt8]
+    let clientPublicKey: BigUInt
+    let serverPublicKey: BigUInt
+    let sessionKey: [UInt8]
+}
+
+/// The printers for every hash input an ``SRPConfiguration`` fixes: its group decides the padding,
+/// its encoding which fields are padded, its hash `H(I)` in `M1`.
+struct SRPTranscripts: Sendable {
+    /// `PAD()`.
+    let padded: Transcript.Printer<BigUInt>
+    /// `N ‖ PAD(g)`, for `k`.
+    let multiplier: Transcript.Printer<(BigUInt, BigUInt)>
+    /// `PAD(A) ‖ PAD(B)`, for `u`.
+    let scrambler: Transcript.Printer<(BigUInt, BigUInt)>
+    /// `S`, for `K`.
+    let sessionKeyInput: Transcript.Printer<BigUInt>
+    /// `H(N) ⊕ H(g) ‖ H(I) ‖ s ‖ A ‖ B ‖ K`, for `M1`.
+    let clientProof: Transcript.Printer<ClientProofFields>
+    /// `A ‖ M1 ‖ K`, for `M2`.
+    let serverProof: Transcript.Printer<(BigUInt, ([UInt8], [UInt8]))>
+
+    init(group: SRPGroup, encoding: SRPEncoding, hash: Hash) {
+        let padded = Transcript.padded(in: group)
+        let proofKey = Transcript.number(encoding.clientProofPublicKeys, in: group)
+        self.padded = padded
+        multiplier = Transcript.minimal.product(padded)
+        scrambler = padded.product(padded)
+        sessionKeyInput = Transcript.number(encoding.sessionKeyInput, in: group)
+        clientProof = mconcat([
+            Transcript.bytes.contramap { (fields: ClientProofFields) in fields.groupHash },
+            Transcript.bytes.contramap { hash.digest($0.username) },
+            Transcript.bytes.contramap(\.salt),
+            proofKey.contramap(\.clientPublicKey),
+            proofKey.contramap(\.serverPublicKey),
+            Transcript.bytes.contramap(\.sessionKey)
+        ])
+        serverProof = Transcript.number(encoding.serverProofPublicKey, in: group).product(Transcript.bytes.product(Transcript.bytes))
     }
 }
 
