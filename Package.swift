@@ -51,6 +51,7 @@ let integers: [Target] = [
         dependencies: [
             "BigInteger",
             "Modular",
+            .product(name: "CoreFP", package: "FP"),
             .product(name: "DataStructure", package: "FP")
         ]
     ),

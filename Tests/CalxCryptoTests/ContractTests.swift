@@ -118,3 +118,22 @@ import Testing
         #expect(X25519PrivateKey.make([1]) == .failure(.invalidKeySize(1)))
     }
 }
+
+/// The SRP hash inputs, as classic printers.
+@Suite struct TranscriptTests {
+    let group = SRPGroup(modulus: 0x01_0000, generator: 2)
+
+    @Test func paddedFillsToTheModulusLengthAndNeverTruncates() {
+        #expect(Transcript.written(Transcript.padded(in: group), 0x0102) == [0, 1, 2])
+        #expect(Transcript.written(Transcript.padded(in: group), 0) == [0, 0, 0])
+        #expect(Transcript.written(Transcript.padded(in: group), 0x0102_0304) == [1, 2, 3, 4])
+        #expect(Transcript.written(Transcript.minimal, 0x0102) == [1, 2])
+    }
+
+    @Test func productPrintsAPairAndCombinePrintsOneValueTwice() {
+        let pair = Transcript.padded(in: group).product(Transcript.minimal)
+        #expect(Transcript.written(pair, (1, 0x0203)) == [0, 0, 1, 2, 3])
+        let labelled = Transcript.Printer<[UInt8]>.combine(Transcript.literal("x:"), Transcript.bytes)
+        #expect(Transcript.written(labelled, [7]) == Array("x:".utf8) + [7])
+    }
+}
