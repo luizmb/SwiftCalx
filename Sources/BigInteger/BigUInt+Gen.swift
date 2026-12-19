@@ -6,7 +6,7 @@ import DataStructure
 // generator they're run with. Same seed, same values; nothing here reaches for system entropy.
 //
 //     var rng = SplitMix64(seed: 42)
-//     let secret = Gen.bigUInt(bitCount: 256).run(&rng)
+//     let secret = Gen.bigUInt(bitCount: 256).runInPlace(&rng)
 //
 // Each is the matching `BigUInt.random(…, using:)` as a value, so they compose with `map`,
 // `flatMap`, `zip` and `array(ofCount:)`.

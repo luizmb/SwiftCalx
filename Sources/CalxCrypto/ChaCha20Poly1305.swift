@@ -141,7 +141,7 @@ public struct ChaCha20Poly1305: Sendable {
     /// Seals every chunk as a frame, counter nonces in order, threading the count:
     ///
     /// ```swift
-    /// let (sealed, nextCount) = aead.sealFrames(chunks, key: key).runStateful(0)
+    /// let (sealed, nextCount) = aead.sealFrames(chunks, key: key).run(0)
     /// ```
     ///
     /// Fails with the first frame's error; the count still moves past every frame attempted.
@@ -168,7 +168,7 @@ public struct ChaCha20Poly1305: Sendable {
     ) -> Stateful<UInt64, Result<[[UInt8]], AEADError>> {
         Stateful { count in
             inputs.reduce(Result<[[UInt8]], AEADError>.success([])) { done, input in
-                done.flatMap { outputs in step(input).run(&count).map { outputs + [$0] } }
+                done.flatMap { outputs in step(input).runInPlace(&count).map { outputs + [$0] } }
             }
         }
     }

@@ -21,11 +21,11 @@ import Testing
 
     @Test func readersRunOnTheInjectedImplementation() throws {
         let message: [UInt8] = [9, 8, 7]
-        let signed = try unwrap(Ed25519.signing(message, with: key).runReader(stub))
+        let signed = try unwrap(Ed25519.signing(message, with: key).run(stub))
         #expect(signed == Array(0..<32) + [9, 8, 7] + [UInt8](repeating: 0, count: 29))
-        let verifyingKey = try unwrap(Ed25519.derivingVerifyingKey(for: key).runReader(stub))
-        #expect(Ed25519.verifying(signed, for: message, with: verifyingKey).runReader(stub) == .success(message))
-        #expect(Ed25519.verifying(signed, for: [1], with: verifyingKey).runReader(stub) == .failure(.invalidSignature))
+        let verifyingKey = try unwrap(Ed25519.derivingVerifyingKey(for: key).run(stub))
+        #expect(Ed25519.verifying(signed, for: message, with: verifyingKey).run(stub) == .success(message))
+        #expect(Ed25519.verifying(signed, for: [1], with: verifyingKey).run(stub) == .failure(.invalidSignature))
     }
 
     @Test func sameInputsSameSignature() {
@@ -69,7 +69,7 @@ import Testing
 
     @Test func framesThreadTheCounter() {
         let chunks: [[UInt8]] = [[1], [2, 2], [3, 3, 3]]
-        let (sealed, next) = aead.sealFrames(chunks, key: key).runStateful(5)
+        let (sealed, next) = aead.sealFrames(chunks, key: key).run(5)
         #expect(next == 8)
         #expect(sealed.map { $0.map(\.last) } == .success([5, 6, 7]))
         #expect(sealed.flatMap { aead.openFrames($0, key: key).eval(5) } == .success(chunks))
@@ -90,7 +90,7 @@ import Testing
         )
         let key = X25519PrivateKey(bytes: [UInt8](repeating: 3, count: 32))
         #expect(x25519.sharedSecret(key, peerPublicKey: [1]) == .failure(.invalidKeySize(1)))
-        #expect(x25519.sharedSecret(with: [UInt8](repeating: 3, count: 32)).runReader(key) == .success([UInt8](repeating: 0, count: 32)))
+        #expect(x25519.sharedSecret(with: [UInt8](repeating: 3, count: 32)).run(key) == .success([UInt8](repeating: 0, count: 32)))
         #expect(X25519PrivateKey.make([1]) == .failure(.invalidKeySize(1)))
     }
 }

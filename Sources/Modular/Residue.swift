@@ -13,7 +13,7 @@ import DataStructure
 ///
 /// ```swift
 /// let shared = Residue.lift(g).flatMap { Residue.power($0, secret) }.flatMap(Residue.value)
-/// shared.runReader(context)    // g^secret mod N
+/// shared.run(context)    // g^secret mod N
 /// ```
 ///
 /// Addition makes ℤ/Nℤ a group (``negate(_:)`` gives the inverse) and multiplication a monoid;
@@ -72,7 +72,7 @@ public extension BigUInt {
     ///
     /// ```swift
     /// let publicKey = g.modPow(secret)      // Reader<MontgomeryContext, BigUInt>
-    /// publicKey.runReader(context)
+    /// publicKey.run(context)
     /// ```
     func modPow(_ exponent: BigUInt) -> Reader<MontgomeryContext, BigUInt> {
         Reader { $0.power(self, exponent) }
@@ -90,7 +90,7 @@ public extension Residue {
     /// `mconcat`, then run once with the modulus:
     ///
     /// ```swift
-    /// mconcat(values.map { Residue.Sum(Residue.lift($0)) }).reader.runReader(context)
+    /// mconcat(values.map { Residue.Sum(Residue.lift($0)) }).reader.run(context)
     /// ```
     struct Sum: Monoid {
         /// The residue still waiting for its modulus.
@@ -102,7 +102,7 @@ public extension Residue {
         }
 
         public static func combine(_ lhs: Sum, _ rhs: Sum) -> Sum {
-            Sum(Reader { context in context.add(lhs.reader.runReader(context), rhs.reader.runReader(context)) })
+            Sum(Reader { context in context.add(lhs.reader.run(context), rhs.reader.run(context)) })
         }
 
         public static var identity: Sum {
@@ -122,7 +122,7 @@ public extension Residue {
         }
 
         public static func combine(_ lhs: Product, _ rhs: Product) -> Product {
-            Product(Reader { context in context.multiply(lhs.reader.runReader(context), rhs.reader.runReader(context)) })
+            Product(Reader { context in context.multiply(lhs.reader.run(context), rhs.reader.run(context)) })
         }
 
         public static var identity: Product {

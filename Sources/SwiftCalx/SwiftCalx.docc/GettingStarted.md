@@ -94,7 +94,7 @@ import Modular
 let modulus = BigUInt(1) << 127 - 1                         // a Mersenne prime
 let context = try MontgomeryContext.make(modulus: modulus).get()
 let key = BigUInt(5).modPow(BigUInt(1) << 100)              // Reader<MontgomeryContext, BigUInt>
-key.runReader(context)                                      // 5^(2¹⁰⁰) mod (2¹²⁷ − 1)
+key.run(context)                                      // 5^(2¹⁰⁰) mod (2¹²⁷ − 1)
 BigUInt(3).inverse(modulo: 11)                              // .success(4)
 ```
 

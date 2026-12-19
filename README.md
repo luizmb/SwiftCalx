@@ -931,8 +931,7 @@ import DataStructure
 typealias G<Value> = Gen<SplitMix64, Value>
 let pair = G<BigUInt>.bigUInt(bitCount: 256).flatMap { a in G<BigUInt>.bigUInt(below: p).map { b in (a, b) } }
 
-var rng = SplitMix64(seed: 42)               // same seed, same values, on every platform
-pair.run(&rng)                               // (a, b), the same pair every time
+pair.eval(SplitMix64(seed: 42))              // (a, b): same seed, same pair, on every platform
 ```
 
 `Gen.bigInt(in:)` is `Gen.int(in:)` for big integers, over a closed or half-open range; `Gen.bigUInt(in:)` takes either too. Each `Gen` is the matching `BigUInt.random(bitCount:using:)`, `random(below:using:)` or `BigUInt` / `BigInt` `random(in:using:)` as a value; those take the generator `inout` when that reads better. An empty half-open range gives its lower bound where `Int.random(in:)` would trap.
@@ -957,26 +956,26 @@ The modulus is an **environment**, never a global: every operation on `Residue` 
 
 ```swift
 let publicKey = g.modPow(secret)             // Reader<MontgomeryContext, BigUInt>
-publicKey.runReader(context)
+publicKey.run(context)
 
 let shared = Residue.lift(g)
     .flatMap { Residue.power($0, secret) }
     .flatMap(Residue.value)
-shared.runReader(context)
+shared.run(context)
 ```
 
 Addition and multiplication mod N are monoids, but their identities depend on N, which a `static var identity` can't be given. So `Residue.Sum` and `Residue.Product` are monoids of readers: fold with `mconcat`, then run once.
 
 ```swift
 let product = mconcat(values.map { Residue.Product(Residue.lift($0)) })
-context.value(of: product.reader.runReader(context))   // (v₁ · v₂ · … · vₖ) mod N
+context.value(of: product.reader.run(context))   // (v₁ · v₂ · … · vₖ) mod N
 ```
 
 **Primality**: Miller–Rabin, after trial division by the primes below 200. Pass the witnesses, or let a `Gen` draw them:
 
 ```swift
 BigUInt(561).isProbablePrime(witnesses: BigUInt.firstTwelvePrimes)   // false (Carmichael)
-n.isProbablePrime(rounds: 40).run(&rng)                               // composite passes with p ≤ 4⁻⁴⁰
+n.isProbablePrime(rounds: 40).runInPlace(&rng)                        // composite passes with p ≤ 4⁻⁴⁰
 ```
 
 **How fast?** Medians on an x86_64 Mac, release build: a 3072-bit `modPow` with a full 3072-bit exponent takes 18 ms, with a 256-bit exponent 1.6 ms, and allocates 9 times either way (the products write into one reused workspace); a 3072 × 3072-bit multiplication 5 µs; reducing a 6144-bit product mod a 3072-bit modulus 12 µs; a 3072-bit inverse 1.3 ms with 3 allocations (odd moduli use the binary extended Euclidean algorithm, in place). Measure on your own hardware from `BenchmarkSuite/` with `swift package --disable-sandbox benchmark --target BigIntegerBenchmarks`.
@@ -1062,10 +1061,10 @@ let aead = world.aead
 let roundTrip = aead.sealing(key: key, nonce: .counter(0)) >=> aead.opening(key: key, nonce: .counter(0))
 roundTrip(message)   // .success(message)
 
-let (frames, nextCount) = aead.sealFrames(chunks, key: key).runStateful(0)
+let (frames, nextCount) = aead.sealFrames(chunks, key: key).run(0)
 
 let proof = Ed25519.signing(message, with: signingKey)  // Reader<Ed25519, Result<[UInt8], SignatureError>>
-proof.runReader(world.ed25519)
+proof.run(world.ed25519)
 ```
 
 `CalxCryptoError` gathers the per-area errors (`.aead`, `.keyDerivation`, `.signature`, `.keyAgreement`, `.srp`) for pipelines that cross areas: `mapError` each arrow into it, then `>=>`.

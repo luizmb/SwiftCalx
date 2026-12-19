@@ -93,7 +93,7 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/luizmb/FP.git", from: "3.0.0"),
+        .package(url: "https://github.com/luizmb/FP.git", from: "4.0.0"),
         // A wide range, so apps that also use swift-nio-ssl, swift-certificates and friends resolve.
         .package(url: "https://github.com/apple/swift-crypto.git", "3.0.0" ..< "6.0.0"),
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.4.0")

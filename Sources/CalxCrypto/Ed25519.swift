@@ -50,7 +50,7 @@ public struct Ed25519VerifyingKey: Sendable, Hashable {
 /// let world = World(ed25519: Ed25519())                        // CalxCryptoLive; the only live instance
 ///
 /// let proof = Ed25519.signing(message, with: key)             // Reader<Ed25519, Result<…>>
-/// proof.runReader(world.ed25519)
+/// proof.run(world.ed25519)
 /// ```
 ///
 /// Whatever the implementation, don't compare signatures for equality: verify them.
