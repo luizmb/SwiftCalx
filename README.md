@@ -15,6 +15,7 @@ The name is from Latin *calx* — a small stone used for reckoning in ancient Ro
 
 - [What you can do with it](#what-you-can-do-with-it)
 - [Installation](#installation)
+  - [Upgrading from 1.x](#upgrading-from-1x)
 - [Choosing products](#choosing-products)
 - [Foundations](#foundations)
   - [ℝ — real numbers as a protocol](#ℝ--real-numbers-as-a-protocol)
@@ -101,6 +102,19 @@ Then pick a product for each target that needs it:
     ]
 )
 ```
+
+### Upgrading from 1.x
+
+SwiftCalx 2 is built on [FP 4](https://github.com/luizmb/FP), whose types (`Reader`, `Stateful`, `Gen`) are part of SwiftCalx's API, so your package moves to FP 4 with it. What changes at call sites:
+
+| 1.x | 2.x |
+|---|---|
+| `reader.runReader(env)`, `stateful.runStateful(s)` | `reader.run(env)`, `stateful.run(s)` (a `(value:, state:)` pair) |
+| `gen.run(&rng)` | `gen.runInPlace(&rng)`, or `gen.eval(rng)` when you don't need the generator afterwards |
+| `Ed25519.signing` / `verifying` / `derivingVerifyingKey`, `X25519.sharedSecret(with:)`, `KeyDerivation.deriving`, `Residue.inverse`: `Reader<Env, Result<A, E>>` | `ReaderTResult<Env, E, A>`: `run` still returns the `Result`, and they chain with `flatMap` / `>>-` |
+| `ChaCha20Poly1305.sealFrame` / `openFrame` / `sealFrames` / `openFrames`: `Stateful<UInt64, Result<A, AEADError>>` | `StatefulTResult<UInt64, AEADError, A>`: `run(count)` still returns `(value:, state:)` |
+
+The full list is in the [CHANGELOG](CHANGELOG.md).
 
 ## Choosing products
 
@@ -923,7 +937,7 @@ n.bigEndianBytes(width: 4)                    // .success([0, 0, 1, 0]): SRP's P
 n.bigEndianBytes(width: 1)                    // .failure(.doesNotFit(required: 2, available: 1))
 ```
 
-**Codecs**: each of those encodings is also an FP `Codec`, one value that both parses and prints, so a format that carries big integers is put together from pieces instead of written twice (slicing on the way in, concatenation on the way out):
+**Codecs**: each of those encodings is also an FP `Codec`, one value that both parses and prints, so a format that carries big integers is put together from pieces instead of written twice (slicing on the way in, concatenation on the way out). The text codecs don't depend on the locale: no Foundation, no formatter, ASCII digits only, so `"1,234"` is never a thousand and the same text reads the same on every device:
 
 ```swift
 import BigInteger
@@ -939,7 +953,16 @@ let list = BigUInt.textCodec().sepBy(Text<Void>.literal(","))
 list.parseAll("1,22,333")                            // .success([1, 22, 333])
 list.print([1, 22, 333])                             // .success("1,22,333")
 
-let tlvValue = BigUInt.bigEndianCodec.lengthPrefixed(by: length)   // minimal bytes behind any length codec
+// A one-byte length, then the value in that many bytes (a TLV item's length and value)
+let length = ByteCodec<UInt8, ParseError<Int>>.token.map(
+    PartialIso<UInt8, Int, ParseError<Int>>(
+        apply: { .success(Int($0)) },
+        unapply: { UInt8(exactly: $0).map(Result.success) ?? .failure(ParseError(expected: ["a length below 256"])) }
+    )
+)
+let tlvValue = BigUInt.bigEndianCodec.lengthPrefixed(by: length)
+tlvValue.print(0x01_0203)                           // .success([3, 1, 2, 3])
+tlvValue.parse([2, 0xAB, 0xCD, 0xFF])               // (.success(0xABCD), rest: [0xFF])
 ```
 
 | Codec | Parses | Prints |
@@ -980,7 +1003,7 @@ BigUInt(6).inverse(modulo: 9)                // .failure(.notInvertible)
 BigUInt(5).power(3, modulo: 23)              // .success(10): any non-zero modulus, even ones too
 ```
 
-The modulus is an **environment**, never a global: every operation on `Residue` (an element of ℤ/Nℤ, kept in Montgomery form) is a `Reader<MontgomeryContext, …>`, so a whole computation is written first and given its modulus once, at the end:
+The modulus is an **environment**, never a global: every operation on `Residue` (an element of ℤ/Nℤ, kept in Montgomery form) reads a `MontgomeryContext` (a `Reader`, or a `ReaderTResult` for the one that can fail), so a whole computation is written first and given its modulus once, at the end:
 
 ```swift
 let publicKey = g.modPow(secret)             // Reader<MontgomeryContext, BigUInt>
@@ -1082,7 +1105,7 @@ The tests pin both variants on cases where they differ (a leading zero in `A`, t
 
 Under the hood each hash input is an FP classic printer (`ClassicPrinter<[UInt8], Never, A>`, a `Convert` from a value to the in-place append that writes it): `PAD()` is the zero bytes that bring a number up to the modulus's length combined with the number itself, `u`'s input is `padded.product(padded)` printing the pair `(A, B)`, and `M1` is `mconcat` of six field printers. The width each encoding picks is a printer, so a variant is just a different choice of field printers, and a transcript is written into one buffer instead of one new array per `+`.
 
-**How fast?** One full client exchange (build A, answer salt and B, check M2) takes 12 ms in release on an x86_64 Mac, with about 800 allocations: three modular exponentiations with 256-, 512- and about 1024-bit exponents. `swift package --disable-sandbox benchmark --target CalxCryptoBenchmarks` in `BenchmarkSuite/`.
+**How fast?** One full client exchange (build A, answer salt and B, check M2) takes about 10 ms in release on an x86_64 Mac, with about 800 allocations: three modular exponentiations with 256-, 512- and about 1024-bit exponents. About 50 of those allocations are the transcript printers' closures, which [FP#146](https://github.com/luizmb/FP/issues/146) will remove. `swift package --disable-sandbox benchmark --target CalxCryptoBenchmarks` in `BenchmarkSuite/`.
 
 ### The other witnesses
 
