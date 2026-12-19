@@ -47,7 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CalxCryptoError` to join them. Not re-exported by the umbrella.
   - SRP-6a client (`SRPClient` → `SRPClientProof` → `SRPSession`), pure: the private value is
     injected, each step returns `Result<…, SRPError>`, and the RFC 5054 aborts (`B ≡ 0`, `u = 0`)
-    and the `M2` check are cases. Group, `Hash` and `SRPEncoding` are parameters;
+    and the `M2` check are cases. The hash inputs (`k`, `x`, `u`, `K`, `M1`, `M2`) are written by FP
+    classic printers composed with `product`, `combine` and `mconcat`, into one buffer each.
+    Group, `Hash` and `SRPEncoding` are parameters;
     `.homeKit(sha512:)` is the 3072-bit group with Apple's ADK encoding, `.padded` the fast-srp-hap
     one. The formulas are public in `SRP`. Tested against RFC 5054 Appendix B (SHA-1), the HomeKit
     specification's SHA-512 vectors, both encodings where they differ, and a test-only server. One
