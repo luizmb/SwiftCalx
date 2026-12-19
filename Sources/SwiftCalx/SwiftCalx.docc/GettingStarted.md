@@ -94,12 +94,22 @@ import Modular
 let modulus = BigUInt(1) << 127 - 1                         // a Mersenne prime
 let context = try MontgomeryContext.make(modulus: modulus).get()
 let key = BigUInt(5).modPow(BigUInt(1) << 100)              // Reader<MontgomeryContext, BigUInt>
-key.run(context)                                      // 5^(2¹⁰⁰) mod (2¹²⁷ − 1)
+key.run(context)                                            // 5^(2¹⁰⁰) mod (2¹²⁷ − 1)
 BigUInt(3).inverse(modulo: 11)                              // .success(4)
 ```
 
 Fallible operations return a `Result` with a specific error: division by zero, a value with no
 inverse, bytes that don't fit a padded width. Nothing traps.
+
+Text and bytes are also FP codecs, one value that parses and prints, to build formats from:
+
+```swift
+import DataStructure
+
+let list = BigUInt.textCodec().sepBy(StringCodec<Void, ParseError<String.Index>>.literal(","))
+list.parseAll("1,22,333")                                   // .success([1, 22, 333])
+BigUInt.bigEndianCodec(byteCount: 384).print(key.run(context))   // zero-padded to 384 bytes
+```
 
 ## Next steps
 
