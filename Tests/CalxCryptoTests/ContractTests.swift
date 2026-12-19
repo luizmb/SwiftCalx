@@ -28,6 +28,20 @@ import Testing
         #expect(Ed25519.verifying(signed, for: [1], with: verifyingKey).run(stub) == .failure(.invalidSignature))
     }
 
+    @Test func readersChainAndStopAtTheFirstFailure() {
+        let message: [UInt8] = [4, 2]
+        let signAndVerify = Ed25519.derivingVerifyingKey(for: key).flatMap { verifyingKey in
+            Ed25519.signing(message, with: key).flatMap { Ed25519.verifying($0, for: message, with: verifyingKey) }
+        }
+        #expect(signAndVerify.run(stub) == .success(message))
+        let failing = Ed25519(
+            verifyingKey: { _ in .failure(.invalidKeySize(0)) },
+            sign: { _, _ in .success([]) },
+            isValid: { _, _, _ in true }
+        )
+        #expect(signAndVerify.mapError(CalxCryptoError.signature).run(failing) == .failure(.signature(.invalidKeySize(0))))
+    }
+
     @Test func sameInputsSameSignature() {
         let first = stub.sign([1, 2], with: key)
         let second = stub.sign([1, 2], with: key)
@@ -74,6 +88,16 @@ import Testing
         #expect(sealed.map { $0.map(\.last) } == .success([5, 6, 7]))
         #expect(sealed.flatMap { aead.openFrames($0, key: key).eval(5) } == .success(chunks))
         #expect(sealed.flatMap { aead.openFrames($0, key: key).eval(6) } == .failure(.authenticationFailure))
+    }
+
+    @Test func chainedFramesStopAtTheFirstFailureWithTheCountPastIt() {
+        let forged = [UInt8](repeating: 0xFF, count: 17)
+        let chain = aead.openFrame([1] + [UInt8](repeating: 5, count: 16), key: key)
+            .flatMap { first in aead.openFrame(forged, key: key).map { [first, $0] } }
+            .flatMap { opened in aead.openFrame([3] + [UInt8](repeating: 7, count: 16), key: key).map { opened + [$0] } }
+        let (opened, next) = chain.run(5)
+        #expect(opened == .failure(.authenticationFailure))
+        #expect(next == 7)
     }
 
     @Test func hkdfLengthIsCheckedBeforeTheImplementation() {

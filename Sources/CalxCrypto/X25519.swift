@@ -52,7 +52,7 @@ public struct X25519: Sendable {
     }
 
     /// The shared secret with the private key read from the environment.
-    public func sharedSecret(with peerPublicKey: [UInt8]) -> Reader<X25519PrivateKey, Result<[UInt8], KeyAgreementError>> {
-        Reader { [self] in sharedSecret($0, peerPublicKey: peerPublicKey) }
+    public func sharedSecret(with peerPublicKey: [UInt8]) -> ReaderTResult<X25519PrivateKey, KeyAgreementError, [UInt8]> {
+        ReaderTResult { [self] in sharedSecret($0, peerPublicKey: peerPublicKey) }
     }
 }

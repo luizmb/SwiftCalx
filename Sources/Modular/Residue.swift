@@ -61,9 +61,11 @@ public extension Residue {
         Reader { $0.power(base, exponent) }
     }
 
-    /// `a⁻¹ mod N`, or ``ModularError/notInvertible``.
-    static func inverse(_ residue: Residue) -> Reader<MontgomeryContext, Result<Residue, ModularError>> {
-        Reader { $0.inverse(residue) }
+    /// `a⁻¹ mod N`, or ``ModularError/notInvertible``: a `ReaderTResult`, so a computation that
+    /// needs an inverse stops at the first residue without one. Lift the infallible readers
+    /// into it with `liftOuter`.
+    static func inverse(_ residue: Residue) -> ReaderTResult<MontgomeryContext, ModularError, Residue> {
+        ReaderTResult { $0.inverse(residue) }
     }
 }
 

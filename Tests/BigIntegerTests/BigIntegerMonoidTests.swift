@@ -115,9 +115,10 @@ private func triples<T>(_ values: [T]) -> [(T, T, T)] {
         var viaGen = SplitMix64(seed: 21)
         var direct = SplitMix64(seed: 21)
         let bound = BigInt(BigUInt(10).power(30))
+        let (closed, halfOpen) = (Gen<SplitMix64, BigInt>.bigInt(in: -bound...bound), Gen<SplitMix64, BigInt>.bigInt(in: -bound..<bound))
         for _ in 0..<50 {
-            #expect(Gen<SplitMix64, BigInt>.bigInt(in: -bound...bound).runInPlace(&viaGen) == BigInt.random(in: -bound...bound, using: &direct))
-            #expect(Gen<SplitMix64, BigInt>.bigInt(in: -bound..<bound).runInPlace(&viaGen) == BigInt.random(in: -bound..<bound, using: &direct))
+            #expect(closed.runInPlace(&viaGen) == BigInt.random(in: -bound...bound, using: &direct))
+            #expect(halfOpen.runInPlace(&viaGen) == BigInt.random(in: -bound..<bound, using: &direct))
             #expect(Gen<SplitMix64, BigUInt>.bigUInt(in: 3..<99).runInPlace(&viaGen) == BigUInt.random(in: 3..<99, using: &direct))
         }
     }

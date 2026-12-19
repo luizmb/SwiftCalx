@@ -56,7 +56,7 @@ public struct KeyDerivation: Sendable {
 
     /// ``derive(_:parameters:)`` with its parameters read from the environment: one derivation,
     /// configured once, applied to any shared secret.
-    public func deriving(_ inputKeyMaterial: [UInt8]) -> Reader<HKDFParameters, Result<[UInt8], KeyDerivationError>> {
-        Reader { [self] in derive(inputKeyMaterial, parameters: $0) }
+    public func deriving(_ inputKeyMaterial: [UInt8]) -> ReaderTResult<HKDFParameters, KeyDerivationError, [UInt8]> {
+        ReaderTResult { [self] in derive(inputKeyMaterial, parameters: $0) }
     }
 }

@@ -82,7 +82,7 @@ extension BigUInt: CustomStringConvertible, LosslessStringConvertible {
         return (base, length)
     }
 
-    private static func digitValue(_ byte: UInt8) -> Int? {
+    static func digitValue(_ byte: UInt8) -> Int? {
         switch byte {
         case UInt8(ascii: "0")...UInt8(ascii: "9"): Int(byte - UInt8(ascii: "0"))
         case UInt8(ascii: "a")...UInt8(ascii: "z"): Int(byte - UInt8(ascii: "a")) + 10

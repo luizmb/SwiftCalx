@@ -184,15 +184,13 @@ func hex(_ text: String, sourceLocation: SourceLocation = #_sourceLocation) -> B
     @Test func readersComposeWithTheModulusInjectedOnce() throws {
         let context = try MontgomeryContext.make(modulus: 23).get()
         // (5³ · 5⁻¹) mod 23 = 5² = 2
-        let program = Residue.lift(5)
-            .flatMap { base in Residue.power(base, 3).flatMap { cube in Residue.inverse(base).map { (cube, $0) } } }
-            .flatMap { cube, inverse in
-                switch inverse {
-                case let .success(inverse): Residue.multiply(cube, inverse).flatMap(Residue.value)
-                case .failure: Reader { _ in 0 }
-                }
+        typealias Modular<A> = ReaderTResult<MontgomeryContext, ModularError, A>
+        let program = Modular.liftOuter(Residue.lift(5)).flatMap { base in
+            Modular.liftOuter(Residue.power(base, 3)).flatMap { cube in
+                Residue.inverse(base).flatMap { inverse in Modular.liftOuter(Residue.multiply(cube, inverse).flatMap(Residue.value)) }
             }
-        #expect(program.run(context) == 2)
+        }
+        #expect(program.run(context) == .success(2))
     }
 
     @Test func sumAndProductAreMonoids() throws {
