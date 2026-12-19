@@ -272,7 +272,8 @@ struct SRPTranscripts: Sendable {
 /// `Convert` from a value to the in-place append that writes it (`printer.classic`). `product`
 /// prints a pair, each half with its own printer; `combine` (`<>`) and `mconcat` print one value with
 /// several printers in turn; `contramap` picks what to print. A transcript is written into one
-/// buffer, once, where `+` built a new array per field.
+/// buffer, once, where `+` built a new array per field. Each print still allocates one small
+/// closure context per field and per join (about 50 per exchange); FP#146 tracks removing that.
 enum Transcript {
     /// Writes an `A` into a byte transcript; never fails.
     typealias Printer<A> = Convert<A, EndoMut<[UInt8]>, Never>
