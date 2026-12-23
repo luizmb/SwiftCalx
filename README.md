@@ -1103,9 +1103,9 @@ The formulas themselves (`SRP.multiplier`, `passwordKey`, `scrambler`, `clientSe
 
 The tests pin both variants on cases where they differ (a leading zero in `A`, then in `S`), against an independent Python implementation.
 
-Under the hood each hash input is an FP classic printer (`ClassicPrinter<[UInt8], Never, A>`, a `Convert` from a value to the in-place append that writes it): `PAD()` is the zero bytes that bring a number up to the modulus's length combined with the number itself, `u`'s input is `padded.product(padded)` printing the pair `(A, B)`, and `M1` is `mconcat` of six field printers. The width each encoding picks is a printer, so a variant is just a different choice of field printers, and a transcript is written into one buffer instead of one new array per `+`.
+Under the hood each hash input is an FP classic printer (`ClassicPrinter<[UInt8], Never, A>`, which appends a value's bytes straight to the transcript): `PAD()` is the zero bytes that bring a number up to the modulus's length combined with the number itself, `u`'s input is `padded.product(padded)` printing the pair `(A, B)`, and `M1` is `mconcat` of six field printers. The width each encoding picks is a printer, so a variant is just a different choice of field printers, and a transcript is written into one buffer instead of one new array per `+`.
 
-**How fast?** One full client exchange (build A, answer salt and B, check M2) takes about 10 ms in release on an x86_64 Mac, with about 800 allocations: three modular exponentiations with 256-, 512- and about 1024-bit exponents. About 50 of those allocations are the transcript printers' closures, which [FP#146](https://github.com/luizmb/FP/issues/146) will remove. `swift package --disable-sandbox benchmark --target CalxCryptoBenchmarks` in `BenchmarkSuite/`.
+**How fast?** One full client exchange (build A, answer salt and B, check M2) takes about 10 ms in release on an x86_64 Mac, with 750 allocations: three modular exponentiations with 256-, 512- and about 1024-bit exponents. `swift package --disable-sandbox benchmark --target CalxCryptoBenchmarks` in `BenchmarkSuite/`.
 
 ### The other witnesses
 
