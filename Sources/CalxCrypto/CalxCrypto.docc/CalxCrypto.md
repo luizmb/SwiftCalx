@@ -9,7 +9,7 @@ swift-crypto has everything HomeKit-style pairing needs except SRP-6a. This modu
 The live witnesses, over swift-crypto, are in the `CalxCryptoLive` module, behind the `CalxCryptoLive` package trait. Import it only where `World` is built:
 
 ```swift
-.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "2.0.0", traits: ["CalxCryptoLive"])
+.package(url: "https://github.com/luizmb/SwiftCalx.git", from: "2.1.0", traits: ["CalxCryptoLive"])
 
 struct World {
     let sha512 = Hash.sha512
