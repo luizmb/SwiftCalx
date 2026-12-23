@@ -268,18 +268,16 @@ struct SRPTranscripts: Sendable {
     }
 }
 
-/// SRP's hash inputs as FP classic printers: `ClassicPrinter<[UInt8], Never, A>`, seen as the
-/// `Convert` from a value to the in-place append that writes it (`printer.classic`). `product`
-/// prints a pair, each half with its own printer; `combine` (`<>`) and `mconcat` print one value with
-/// several printers in turn; `contramap` picks what to print. A transcript is written into one
-/// buffer, once, where `+` built a new array per field. Each print still allocates one small
-/// closure context per field and per join (about 50 per exchange); FP#146 tracks removing that.
+/// SRP's hash inputs as FP classic printers. `product` prints a pair, each half with its own printer;
+/// `combine` (`<>`) and `mconcat` print one value with several printers in turn; `contramap` picks
+/// what to print. Every printer appends straight to the transcript's one buffer, where `+` built a
+/// new array per field.
 enum Transcript {
     /// Writes an `A` into a byte transcript; never fails.
-    typealias Printer<A> = Convert<A, EndoMut<[UInt8]>, Never>
+    typealias Printer<A: Sendable> = ClassicPrinter<[UInt8], Never, A>
 
     /// The bytes as they are.
-    static let bytes = Printer<[UInt8]> { bytes in .success(EndoMut { $0.append(contentsOf: bytes) }) }
+    static let bytes = Printer<[UInt8]> { bytes, output in .success(output.append(contentsOf: bytes)) }
 
     /// A number with its leading zero bytes dropped.
     static let minimal: Printer<BigUInt> = bytes.contramap(get(\.bigEndianBytes))
@@ -298,19 +296,19 @@ enum Transcript {
     }
 
     /// Fixed text, whatever the value.
-    static func literal<A>(_ text: String) -> Printer<A> {
-        Printer { _ in .success(EndoMut { $0.append(contentsOf: text.utf8) }) }
+    static func literal<A: Sendable>(_ text: String) -> Printer<A> {
+        Printer { _, output in .success(output.append(contentsOf: text.utf8)) }
     }
 
     /// The zero bytes that would bring the printed bytes up to `count`: nothing when they're
     /// already that long or longer.
     static func zeros(upTo count: Int) -> Printer<[UInt8]> {
-        Printer { bytes in .success(EndoMut { $0.append(contentsOf: repeatElement(0, count: Swift.max(count - bytes.count, 0))) }) }
+        Printer { bytes, output in .success(output.append(contentsOf: repeatElement(0, count: Swift.max(count - bytes.count, 0)))) }
     }
 
     /// Runs a printer into a fresh transcript.
     static func written<A: Sendable>(_ printer: Printer<A>, _ value: A) -> [UInt8] {
-        ClassicPrinter<[UInt8], Never, A>(printer).run(value, appendingTo: []).output
+        printer.run(value, appendingTo: []).output
     }
 }
 
