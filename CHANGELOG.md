@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Breaking
-- Requires FP 4.0.0 (was 3.0.0). FP types appear in SwiftCalx's public API, so apps move to FP 4
+- Requires FP 4.1.0 (was 3.0.0). FP types appear in SwiftCalx's public API, so apps move to FP 4
   with it, and FP's renames reach code that runs SwiftCalx's readers and generators:
   `Reader.runReader` is `run`, `Stateful.runStateful(_:)` is `run(_:)` (returning
   `(value:, state:)`), and running a `Gen` in place is `runInPlace(&generator)` (`eval(_:)` when
@@ -36,8 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - SRP's hash inputs (`k`, `x`, `u`, `K`, `M1`, `M2`) are written by FP classic printers, composed
   with `product`, `combine` and `mconcat`, each into one buffer. `SRPConfiguration` builds them
-  once. Same bytes; one HomeKit exchange allocates about 800 times (was about 750), wall time
-  unchanged. The per-field allocations go away with luizmb/FP#146.
+  once. Same bytes; one HomeKit exchange allocates 750 times, about what it did with plain array
+  concatenation (799 with FP 4.0.0, before FP's printers wrote in place). Wall time unchanged.
 
 ## [1.2.0] - 2026-12-18
 
